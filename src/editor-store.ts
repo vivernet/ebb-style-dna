@@ -32,6 +32,162 @@ export interface EditorStyleSummary {
   latest: EditorRevision;
 }
 
+/** Условие стилевого описания в слепом сравнении. */
+export type StudyCondition = "short-prompt" | "free-description" | "passport";
+
+/** Слот исследования с полями, доступными только после раскрытия. */
+export interface AssetStudySlot {
+  /** Стабильный ID слота. */
+  id: string;
+  /** Стабильный идентификатор объекта в матрице. */
+  caseId: string;
+  /** Категория игрового объекта. */
+  category: "symbol" | "character" | "environment" | "ui";
+  /** ID брифа из утверждённого паспорта. */
+  briefId: string;
+  /** Описание нового объекта. */
+  subject: string;
+  /** Условие эксперимента, скрываемое до раскрытия. */
+  condition: StudyCondition;
+  /** Номер независимого повтора. */
+  replicate: 1 | 2;
+  /** Случайный ID для показа оценщику. */
+  blindId: string;
+  /** Случайная позиция результата в оценочном порядке. */
+  sortOrder: number;
+  /** Точный промпт сохранённой попытки. */
+  prompt: string;
+  /** ID задания, связанного с этим слотом. */
+  jobId: string;
+  /** ID сохранённой попытки. */
+  attemptId: string;
+  /** Текущий статус исполнения. */
+  status: ExecutionStatus | "blocked";
+  /** Безопасная причина блокировки или ошибки. */
+  statusNote?: string;
+  /** Принятые результаты, если попытка завершилась. */
+  result?: unknown;
+  /** Сохранённая оценка. */
+  rating?: unknown;
+}
+
+/** Неизменяемые поля, записываемые при создании слота исследования. */
+export type NewAssetStudySlot = Pick<AssetStudySlot,
+  "caseId" | "category" | "briefId" | "subject" | "condition" | "replicate" | "blindId" | "sortOrder" | "prompt" | "jobId" | "attemptId"
+>;
+
+/** Краткое описание исследования и его состояния. */
+export interface AssetStudy {
+  /** Устойчивый ID исследования. */
+  id: string;
+  /** Стиль паспорта. */
+  styleId: string;
+  /** Утверждённая редакция паспорта. */
+  revision: number;
+  /** Время создания матрицы. */
+  createdAt: string;
+  /** Время отдельного подтверждения внешнего запуска. */
+  authorizedAt?: string;
+  /** Время раскрытия слепого соответствия. */
+  revealedAt?: string;
+}
+
+/** Поля одной сохранённой оценки ассета. */
+export interface AssetStudyRating {
+  /** Итог технического осмотра. */
+  technicalStatus: "pass" | "fail";
+  /** Заметка о визуальной чистоте границы на светлом и тёмном фоне. */
+  edgeNote: string;
+  /** Оценка каждого пункта брифа. */
+  briefScores: StudyCriterionScore[];
+  /** Оценка каждого применимого ID правила. */
+  ruleScores: StudyRuleScore[];
+  /** Решение владельца о художественной пригодности. */
+  artisticDecision: "suitable" | "unsuitable" | "pending";
+  /** Дополнительное пояснение к решению. */
+  artisticNote: string;
+}
+
+/** Оценка одного пункта брифа. */
+export interface StudyCriterionScore {
+  /** Идентификатор критерия брифа. */
+  criterionId: string;
+  /** Набранный балл либо неприменимость критерия. */
+  score: 0 | 1 | 2 | "N/A";
+  /** Наблюдаемое основание оценки. */
+  note: string;
+}
+
+/** Оценка одного правила стилевого паспорта. */
+export interface StudyRuleScore {
+  /** Стабильный ID правила паспорта. */
+  ruleId: string;
+  /** Набранный балл либо неприменимость правила. */
+  score: 0 | 1 | 2 | "N/A";
+  /** Наблюдаемое основание оценки. */
+  note: string;
+}
+
+/** Версия применённых миграций в таблице SQLite. */
+interface MigrationVersionRow {
+  /** Максимальная зарегистрированная версия схемы. */
+  version: number | null;
+}
+
+/** Ссылка слота на исследование при блокировке. */
+interface StudySlotStudyRow {
+  /** ID исследования, которому принадлежит слот. */
+  study_id: string;
+  /** Время раскрытия условий либо null, если они ещё скрыты. */
+  revealed_at?: string | null;
+  /** Статус связанной попытки исполнения. */
+  attempt_status?: string;
+  /** JSON принятого результата попытки. */
+  result_json?: string | null;
+}
+
+/** Поля допуска исследования к внешнему вызову. */
+interface StudyAttemptGateRow {
+  /** Время отдельного подтверждения серии либо null. */
+  authorized_at: string | null;
+  /** Причина блокировки слота либо null. */
+  status_note: string | null;
+}
+
+/** Строка сохранённой оценки из SQLite. */
+interface StudyRatingRow {
+  /** Маркер технической оценки либо null без оценки. */
+  technical_status: string | null;
+  /** Осмотр границы силуэта. */
+  edge_note: string | null;
+  /** JSON оценок требований брифа. */
+  brief_scores_json: string | null;
+  /** JSON оценок ID правил паспорта. */
+  rule_scores_json: string | null;
+  /** Решение владельца о художественной пригодности. */
+  artistic_decision: string | null;
+  /** Пояснение к решению владельца. */
+  artistic_note: string | null;
+}
+
+/** Количество слотов без оценки перед раскрытием. */
+interface StudyCompletionCountRow {
+  /** Число доступных непомеченных слотов. */
+  count: number;
+}
+
+/** Состояние раскрытия исследования для проверки общей точки входа. */
+interface StudyRevealStateRow {
+  /** Время раскрытия условий либо null до решения владельца. */
+  revealed_at: string | null;
+}
+
+/** Минимальные сведения о файлах принятого результата для проверки оценки. */
+interface StudyStoredResultRow {
+  /** Список принятых графических файлов. */
+  assets?: unknown[];
+}
+
 /** Результат оптимистичного сохранения формы. */
 export type SaveRevisionResult =
   | {
@@ -95,7 +251,7 @@ interface ExecutionAttemptDetails {
   errorMessage?: string;
 }
 
-/** Сохранённая PNG-ссылка в данных результата. */
+/** Сохранённая ссылка на растровый файл в данных результата. */
 interface AcceptedExecutionAsset {
   /** Путь файла внутри каталога данных. */
   path?: unknown;
@@ -103,8 +259,10 @@ interface AcceptedExecutionAsset {
 
 /** Сохранённый результат попытки для поиска принятых файлов. */
 interface AcceptedExecutionResult {
-  /** PNG-файлы результата. */
+  /** Принятые файлы результата. */
   assets?: AcceptedExecutionAsset[];
+  /** Исходники до локальной нормализации. */
+  sourceAssets?: AcceptedExecutionAsset[];
 }
 
 /** Запись JSON результата, выбранная из базы. */
@@ -251,6 +409,72 @@ export class EditorStore {
       SET current_json = COALESCE((SELECT passport_json FROM revisions WHERE revisions.style_id = conflict_drafts.style_id ORDER BY revisions.revision DESC LIMIT 1), '{}')
       WHERE current_json = '{}';
     `);
+    this.migrateStudySchema();
+  }
+
+  /** Применяет идемпотентную транзакционную миграцию исследований plan-5. */
+  private migrateStudySchema(): void {
+    this.database.exec(`
+      CREATE TABLE IF NOT EXISTS schema_migrations (
+        version INTEGER PRIMARY KEY,
+        applied_at TEXT NOT NULL
+      );
+    `);
+    const row = this.database.prepare("SELECT MAX(version) AS version FROM schema_migrations").get() as unknown as MigrationVersionRow;
+    if ((row.version ?? 0) >= 1) return;
+    this.database.exec("BEGIN IMMEDIATE");
+    try {
+      this.database.exec(`
+        CREATE TABLE IF NOT EXISTS asset_studies (
+          id TEXT PRIMARY KEY,
+          style_id TEXT NOT NULL,
+          revision INTEGER NOT NULL,
+          created_at TEXT NOT NULL,
+          authorized_at TEXT,
+          revealed_at TEXT
+        );
+        CREATE TABLE IF NOT EXISTS study_slots (
+          id TEXT PRIMARY KEY,
+          study_id TEXT NOT NULL REFERENCES asset_studies(id) ON DELETE CASCADE,
+          case_id TEXT NOT NULL,
+          category TEXT NOT NULL CHECK(category IN ('symbol','character','environment','ui')),
+          brief_id TEXT NOT NULL,
+          subject TEXT NOT NULL,
+          condition TEXT NOT NULL CHECK(condition IN ('short-prompt','free-description','passport')),
+          replicate INTEGER NOT NULL CHECK(replicate IN (1,2)),
+          blind_id TEXT NOT NULL UNIQUE,
+          sort_order INTEGER NOT NULL,
+          prompt TEXT NOT NULL,
+          job_id TEXT NOT NULL REFERENCES jobs(id),
+          attempt_id TEXT NOT NULL REFERENCES execution_attempts(attempt_id),
+          status_note TEXT,
+          UNIQUE(study_id, case_id, condition, replicate)
+        );
+        CREATE INDEX IF NOT EXISTS study_slots_order ON study_slots(study_id, sort_order);
+        CREATE TABLE IF NOT EXISTS study_ratings (
+          slot_id TEXT PRIMARY KEY REFERENCES study_slots(id) ON DELETE CASCADE,
+          technical_status TEXT NOT NULL CHECK(technical_status IN ('pass','fail')),
+          edge_note TEXT NOT NULL,
+          brief_scores_json TEXT NOT NULL,
+          rule_scores_json TEXT NOT NULL,
+          artistic_decision TEXT NOT NULL CHECK(artistic_decision IN ('suitable','unsuitable','pending')),
+          artistic_note TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS study_events (
+          id TEXT PRIMARY KEY,
+          study_id TEXT NOT NULL REFERENCES asset_studies(id) ON DELETE CASCADE,
+          event_type TEXT NOT NULL,
+          details_json TEXT NOT NULL,
+          created_at TEXT NOT NULL
+        );
+      `);
+      this.database.prepare("INSERT INTO schema_migrations(version, applied_at) VALUES (1, ?)").run(new Date().toISOString());
+      this.database.exec("COMMIT");
+    } catch (error) {
+      this.database.exec("ROLLBACK");
+      throw error;
+    }
   }
 
   /** Возвращает все стили с их последними редакциями. */
@@ -477,6 +701,218 @@ export class EditorStore {
     } : null;
   }
 
+  /** Создаёт атомарную матрицу слепого исследования из 48 слотов. */
+  public createAssetStudy(styleId: string, revision: number, slots: NewAssetStudySlot[]): AssetStudy {
+    if (slots.length !== 48) throw new Error("Исследование должно содержать ровно 48 слотов");
+    const storedRevision = this.getRevision(styleId, revision);
+    if (!storedRevision || storedRevision.status !== "approved") throw new Error("Исследованию нужна утверждённая редакция паспорта");
+    const categories = new Map<string, Set<string>>();
+    const coverage = new Map<string, Set<string>>();
+    const blindIds = new Set<string>();
+    for (const slot of slots) {
+      categories.set(slot.category, categories.get(slot.category) ?? new Set<string>());
+      categories.get(slot.category)?.add(slot.caseId);
+      const key = `${slot.caseId}:${slot.condition}`;
+      coverage.set(key, coverage.get(key) ?? new Set<string>());
+      if (coverage.get(key)?.has(String(slot.replicate))) throw new Error("Повтор исследования задан дважды");
+      coverage.get(key)?.add(String(slot.replicate));
+      if (blindIds.has(slot.blindId)) throw new Error("ID оценщика должны быть уникальны");
+      blindIds.add(slot.blindId);
+      const job = this.getJob(slot.jobId);
+      const attempt = this.getExecutionAttempt(slot.attemptId);
+      if (!job || !attempt || job.styleId !== styleId || job.revision !== revision || job.briefId !== slot.briefId || attempt.jobId !== slot.jobId) {
+        throw new Error("Слот исследования ссылается на несовпадающее задание или попытку");
+      }
+    }
+    if (categories.size !== 4 || [...categories.values()].some(
+      /** Проверяет, что на каждую категорию приходится ровно два объекта. */
+      (cases) => cases.size !== 2,
+    )) throw new Error("Для каждой из четырёх категорий нужны два объекта");
+    for (const caseId of new Set(slots.map(
+      /** Собирает уникальные ID объектов матрицы. */
+      (slot) => slot.caseId,
+    ))) {
+      for (const condition of ["short-prompt", "free-description", "passport"] as const) {
+        if (coverage.get(`${caseId}:${condition}`)?.size !== 2) throw new Error("Каждый объект должен иметь два прогона для каждого из трёх условий");
+      }
+    }
+    const studyId = randomUUID();
+    const createdAt = new Date().toISOString();
+    this.database.exec("BEGIN IMMEDIATE");
+    try {
+      this.database.prepare("INSERT INTO asset_studies(id, style_id, revision, created_at) VALUES (?, ?, ?, ?)").run(studyId, styleId, revision, createdAt);
+      const insert = this.database.prepare(`
+        INSERT INTO study_slots(id,study_id,case_id,category,brief_id,subject,condition,replicate,blind_id,sort_order,prompt,job_id,attempt_id)
+        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)
+      `);
+      for (const slot of slots) insert.run(
+        randomUUID(), studyId, slot.caseId, slot.category, slot.briefId, slot.subject, slot.condition,
+        slot.replicate, slot.blindId, slot.sortOrder, slot.prompt, slot.jobId, slot.attemptId,
+      );
+      this.database.prepare("INSERT INTO study_events(id,study_id,event_type,details_json,created_at) VALUES(?,?,?,?,?)")
+        .run(randomUUID(), studyId, "prepared", JSON.stringify({ slots: 48 }), createdAt);
+      this.database.exec("COMMIT");
+    } catch (error) {
+      this.database.exec("ROLLBACK");
+      throw error;
+    }
+    const study = this.getAssetStudy(studyId);
+    if (!study) throw new Error("Исследование не сохранилось");
+    return study;
+  }
+
+  /** Возвращает исследования стиля от новых к старым. */
+  public listAssetStudies(styleId: string): AssetStudy[] {
+    const rows = this.database.prepare("SELECT * FROM asset_studies WHERE style_id=? ORDER BY created_at DESC").all(styleId) as Array<Record<string, unknown>>;
+    return rows.map(
+      /** Преобразует строку SQLite в обзор исследования. */
+      (row) => this.assetStudyFromRow(row),
+    );
+  }
+
+  /** Возвращает сохранённое исследование или null для неизвестного ID. */
+  public getAssetStudy(studyId: string): AssetStudy | null {
+    const row = this.database.prepare("SELECT * FROM asset_studies WHERE id=?").get(studyId) as Record<string, unknown> | undefined;
+    return row ? this.assetStudyFromRow(row) : null;
+  }
+
+  /** Возвращает внутренние слоты исследования, включая закрытые условия. */
+  public listAssetStudySlots(studyId: string): AssetStudySlot[] {
+    const rows = this.database.prepare(`
+      SELECT s.*, a.status AS attempt_status, a.error_message, a.result_json, r.technical_status, r.edge_note,
+        r.brief_scores_json, r.rule_scores_json, r.artistic_decision, r.artistic_note
+      FROM study_slots s JOIN execution_attempts a ON a.attempt_id=s.attempt_id
+      LEFT JOIN study_ratings r ON r.slot_id=s.id
+      WHERE s.study_id=? ORDER BY s.sort_order
+    `).all(studyId) as Array<Record<string, unknown> & StudyRatingRow>;
+    return rows.map(
+      /** Преобразует слот, статус выполнения и оценку в сохранённую модель. */
+      (row) => {
+      const isBlocked = typeof row.status_note === "string" && Boolean(row.status_note);
+      const rating = row.technical_status === null ? undefined : {
+        technicalStatus: String(row.technical_status), edgeNote: String(row.edge_note),
+        briefScores: JSON.parse(String(row.brief_scores_json)), ruleScores: JSON.parse(String(row.rule_scores_json)),
+        artisticDecision: String(row.artistic_decision), artisticNote: String(row.artistic_note),
+      };
+      return {
+        id: String(row.id), caseId: String(row.case_id), category: String(row.category) as AssetStudySlot["category"],
+        briefId: String(row.brief_id), subject: String(row.subject), condition: String(row.condition) as StudyCondition,
+        replicate: Number(row.replicate) as 1 | 2, blindId: String(row.blind_id), sortOrder: Number(row.sort_order),
+        prompt: String(row.prompt), jobId: String(row.job_id), attemptId: String(row.attempt_id),
+        status: isBlocked ? "blocked" : String(row.attempt_status) as ExecutionStatus,
+        ...(row.status_note ? { statusNote: String(row.status_note) } : row.error_message ? { statusNote: String(row.error_message) } : {}),
+        ...(row.result_json ? { result: JSON.parse(String(row.result_json)) } : {}),
+        ...(rating ? { rating } : {}),
+      };
+      },
+    );
+  }
+
+  /** Помечает слот заблокированным с безопасным объяснением причины. */
+  public blockAssetStudySlot(slotId: string, reason: string): void {
+    const safeReason = reason.trim().slice(0, 1000);
+    if (!safeReason) throw new Error("Укажите причину блокировки слота");
+    const row = this.database.prepare("SELECT study_id FROM study_slots WHERE id=?").get(slotId) as StudySlotStudyRow | undefined;
+    if (!row) throw new Error("Слот исследования не найден");
+    const changed = this.database.prepare(`
+      UPDATE study_slots SET status_note=? WHERE id=? AND attempt_id IN
+      (SELECT attempt_id FROM execution_attempts WHERE status IN ('queued','needs-reconciliation'))
+    `).run(safeReason, slotId);
+    if (changed.changes !== 1) throw new Error("Слот уже запущен или закрыт и не может быть заблокирован");
+    this.database.prepare("INSERT INTO study_events(id,study_id,event_type,details_json,created_at) VALUES(?,?,?,?,?)")
+      .run(randomUUID(), row.study_id, "slot-blocked", JSON.stringify({ slotId, reason: safeReason }), new Date().toISOString());
+  }
+
+  /** Проверяет отдельное подтверждение и отсутствие блокировки перед внешним вызовом. */
+  public isStudyExecutionRunnable(attemptId: string): boolean {
+    const row = this.database.prepare(`
+      SELECT st.authorized_at, s.status_note FROM study_slots s JOIN asset_studies st ON st.id=s.study_id
+      WHERE s.attempt_id=?
+    `).get(attemptId) as StudyAttemptGateRow | undefined;
+    return !row || Boolean(row.authorized_at) && !row.status_note;
+  }
+
+  /** Скрывает попытку исследования от общего редактора до раскрытия условий. */
+  public isExecutionAttemptHidden(attemptId: string): boolean {
+    const row = this.database.prepare(`
+      SELECT st.revealed_at FROM study_slots s JOIN asset_studies st ON st.id=s.study_id WHERE s.attempt_id=?
+    `).get(attemptId) as unknown as StudyRevealStateRow | undefined;
+    return Boolean(row && !row.revealed_at);
+  }
+
+  /** Записывает отдельное решение владельца запустить подготовленную серию. */
+  public authorizeAssetStudy(studyId: string): AssetStudy {
+    const now = new Date().toISOString();
+    const changed = this.database.prepare("UPDATE asset_studies SET authorized_at=? WHERE id=? AND authorized_at IS NULL AND revealed_at IS NULL").run(now, studyId);
+    if (changed.changes !== 1) {
+      const existing = this.getAssetStudy(studyId);
+      if (!existing) throw new Error("Исследование не найдено");
+      if (existing.authorizedAt) return existing;
+      throw new Error("Исследование нельзя разрешить в текущем состоянии");
+    }
+    this.database.prepare("INSERT INTO study_events(id,study_id,event_type,details_json,created_at) VALUES(?,?,?,?,?)")
+      .run(randomUUID(), studyId, "external-series-authorized", "{}", now);
+    const study = this.getAssetStudy(studyId);
+    if (!study) throw new Error("Исследование не найдено");
+    return study;
+  }
+
+  /** Сохраняет оценки одного результата до раскрытия условия. */
+  public saveAssetStudyRating(slotId: string, rating: AssetStudyRating): void {
+    const row = this.database.prepare(`
+      SELECT s.study_id,st.revealed_at,a.status AS attempt_status,a.result_json FROM study_slots s
+      JOIN asset_studies st ON st.id=s.study_id JOIN execution_attempts a ON a.attempt_id=s.attempt_id WHERE s.id=?
+    `).get(slotId) as unknown as StudySlotStudyRow | undefined;
+    if (!row) throw new Error("Слот исследования не найден");
+    if (row.revealed_at) throw new Error("Оценки заблокированы после раскрытия условий");
+    if (row.attempt_status !== "succeeded" || !row.result_json) throw new Error("Оценивать можно только принятый результат");
+    if (!rating.edgeNote.trim()) throw new Error("Для оценки обязательно опишите край силуэта при 100% и 400% на светлом и тёмном фоне");
+    const result = JSON.parse(row.result_json) as StudyStoredResultRow;
+    if (!result.assets?.length) throw new Error("У попытки нет доступного графического результата");
+    if ([...rating.briefScores, ...rating.ruleScores].some(
+      /** Требует основание для невыполненного или неприменимого критерия. */
+      (score) => ((score.score === 0 || score.score === 1 || score.score === "N/A") && !score.note.trim()),
+    )) {
+      throw new Error("Для оценки 0, 1 или N/A требуется пояснение");
+    }
+    this.database.prepare(`
+      INSERT INTO study_ratings(slot_id,technical_status,edge_note,brief_scores_json,rule_scores_json,artistic_decision,artistic_note,updated_at)
+      VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(slot_id) DO UPDATE SET
+      technical_status=excluded.technical_status,edge_note=excluded.edge_note,brief_scores_json=excluded.brief_scores_json,
+      rule_scores_json=excluded.rule_scores_json,artistic_decision=excluded.artistic_decision,artistic_note=excluded.artistic_note,updated_at=excluded.updated_at
+    `).run(slotId, rating.technicalStatus, rating.edgeNote, JSON.stringify(rating.briefScores), JSON.stringify(rating.ruleScores), rating.artisticDecision, rating.artisticNote, new Date().toISOString());
+  }
+
+  /** Раскрывает скрытое соответствие только после оценки всех доступных слотов. */
+  public revealAssetStudy(studyId: string): AssetStudy {
+    const study = this.getAssetStudy(studyId);
+    if (!study) throw new Error("Исследование не найдено");
+    if (study.revealedAt) return study;
+    const remaining = this.database.prepare(`
+      SELECT COUNT(*) AS count FROM study_slots s JOIN execution_attempts a ON a.attempt_id=s.attempt_id
+      LEFT JOIN study_ratings r ON r.slot_id=s.id
+      WHERE s.study_id=? AND COALESCE(s.status_note,'')='' AND a.status!='failed'
+        AND (r.slot_id IS NULL OR r.artistic_decision='pending')
+    `).get(studyId) as unknown as StudyCompletionCountRow;
+    if (remaining.count > 0) throw new Error("Сначала оцените доступные результаты и зафиксируйте решение о художественной пригодности либо отметьте слоты как BLOCKED/failed");
+    const now = new Date().toISOString();
+    this.database.prepare("UPDATE asset_studies SET revealed_at=? WHERE id=? AND revealed_at IS NULL").run(now, studyId);
+    this.database.prepare("INSERT INTO study_events(id,study_id,event_type,details_json,created_at) VALUES(?,?,?,?,?)")
+      .run(randomUUID(), studyId, "conditions-revealed", JSON.stringify({ ownerConfirmed: true }), now);
+    const revealed = this.getAssetStudy(studyId);
+    if (!revealed) throw new Error("Не удалось раскрыть исследование");
+    return revealed;
+  }
+
+  /** Преобразует строку таблицы исследований в публичную сводку. */
+  private assetStudyFromRow(row: Record<string, unknown>): AssetStudy {
+    return {
+      id: String(row.id), styleId: String(row.style_id), revision: Number(row.revision), createdAt: String(row.created_at),
+      ...(row.authorized_at ? { authorizedAt: String(row.authorized_at) } : {}),
+      ...(row.revealed_at ? { revealedAt: String(row.revealed_at) } : {}),
+    };
+  }
+
   /**
    * Создаёт новую сохраняемую попытку исполнения.
    * @param attemptId Уникальный идентификатор попытки.
@@ -563,7 +999,7 @@ export class EditorStore {
     return changed.changes === 1;
   }
 
-  /** Возвращает пути PNG, на которые ссылаются принятые результаты. */
+  /** Возвращает пути растровых файлов, на которые ссылаются принятые результаты. */
   public listAcceptedExecutionAssetPaths(): Set<string> {
     const rows = this.database.prepare("SELECT result_json FROM execution_attempts WHERE status='succeeded'").all() as unknown as ExecutionResultRow[];
     const paths = new Set<string>();
@@ -571,7 +1007,9 @@ export class EditorStore {
       if (!row.result_json) continue;
       try {
         const result = JSON.parse(row.result_json) as AcceptedExecutionResult;
-        for (const asset of result.assets ?? []) if (typeof asset.path === "string") paths.add(asset.path);
+        for (const asset of [...(result.assets ?? []), ...(result.sourceAssets ?? [])]) {
+          if (typeof asset.path === "string") paths.add(asset.path);
+        }
       } catch { /* Повреждённая запись не должна мешать запуску; такая запись сверяется отдельно. */ }
     }
     return paths;

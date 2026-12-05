@@ -1,6 +1,6 @@
-import sharp from "sharp";
 import { EditorStore, type ExecutionAttempt } from "./editor-store.js";
 import { canonicalJson, executionManifestSchema, executionRequestSha256, importExecutionResponse, sha256, verifyExecutionInputs, type ExecutionResponse } from "./execution.js";
+import { inspectRaster, normalizeProviderPng } from "./image-assets.js";
 
 /** Конечная точка OpenAI Responses API. */
 const responsesUrl = "https://api.openai.com/v1/responses";
@@ -37,33 +37,61 @@ interface OpenAiResponseBody {
   output_text?: string;
 }
 
-/** Подготовленный PNG для конверта результата. */
-interface GeneratedAsset {
-  /** Безопасное имя PNG-файла. */
-  filename: string;
-  /** Кодированные PNG-байты. */
-  dataBase64: string;
-  /** SHA-256 PNG-байтов. */
-  sha256: string;
-  /** MIME-тип файла. */
-  mimeType: "image/png";
+/** Подготовленный графический выход и сохранённые оригиналы провайдера. */
+interface CollectedGeneratedAssets {
+  /** Ассеты утверждённого формата брифа. */
+  assets: ExecutionResponse["assets"];
+  /** Исходные PNG, которые были преобразованы. */
+  sourceAssets: ExecutionResponse["sourceAssets"];
+  /** Метаданные пути нормализации. */
+  transformations: ExecutionResponse["transformations"];
 }
 
-/** Извлекает изображения, созданные инструментом OpenAI, и нормализует их в брифовый PNG. */
+/** Извлекает изображения OpenAI, проверяет их и подготавливает формат брифа. */
 const collectGeneratedAssets = async (
   output: OpenAiOutputItem[],
   manifest: ReturnType<typeof executionManifestSchema.parse>,
-): Promise<GeneratedAsset[]> => {
-  const assets: GeneratedAsset[] = [];
+): Promise<CollectedGeneratedAssets> => {
+  const assets: ExecutionResponse["assets"] = [];
+  const sourceAssets: NonNullable<ExecutionResponse["sourceAssets"]> = [];
+  const transformations: NonNullable<ExecutionResponse["transformations"]> = [];
   for (const item of output) {
     if (item.type !== "image_generation_call" || !item.result) continue;
-    let image = sharp(Buffer.from(item.result, "base64"));
-    if (manifest.expected.width && manifest.expected.height) image = image.resize(manifest.expected.width, manifest.expected.height, { fit: "fill" });
-    if (manifest.expected.alpha === false) image = image.flatten({ background: "#ffffff" });
-    const bytes = await image.png().toBuffer();
-    assets.push({ filename: `result-${assets.length + 1}.png`, dataBase64: bytes.toString("base64"), sha256: sha256(bytes), mimeType: "image/png" });
+    const sourceBytes = Buffer.from(item.result, "base64");
+    const sourceMetrics = await inspectRaster(sourceBytes);
+    const expected = {
+      format: manifest.expected.format === "image/png" ? "PNG" as const : "WebP" as const,
+      width: manifest.expected.width ?? sourceMetrics.width,
+      height: manifest.expected.height ?? sourceMetrics.height,
+      alpha: manifest.expected.alpha ?? sourceMetrics.hasAlpha,
+    };
+    const normalized = await normalizeProviderPng(sourceBytes, expected);
+    const acceptedIndex = assets.length + 1;
+    const sourceFilename = `source-${acceptedIndex}.png`;
+    const outputFilename = expected.format === "PNG" ? `result-${acceptedIndex}.png` : `result-${acceptedIndex}.webp`;
+    assets.push({
+      filename: outputFilename,
+      dataBase64: normalized.accepted.bytes.toString("base64"),
+      sha256: sha256(normalized.accepted.bytes),
+      mimeType: expected.format === "PNG" ? "image/png" : "image/webp",
+    });
+    if (normalized.transformation !== "identity") {
+      sourceAssets.push({
+        filename: sourceFilename,
+        dataBase64: sourceBytes.toString("base64"),
+        sha256: sha256(sourceBytes),
+        mimeType: "image/png",
+      });
+      transformations.push({
+        sourceFilename,
+        outputFilename,
+        description: normalized.transformation,
+        alphaMismatchPixels: normalized.alphaMismatchPixels,
+        alphaBoundsDeltaPx: normalized.alphaBoundsDeltaPx,
+      });
+    }
   }
-  return assets;
+  return { assets, sourceAssets, transformations };
 };
 
 /** Извлекает output_text или текстовые части вложенного message.content. */
@@ -86,6 +114,7 @@ export const runOpenAiAttempt = async (
   attempt: ExecutionAttempt,
   signal?: AbortSignal,
 ): Promise<ExecutionAttempt> => {
+  if (!store.isStudyExecutionRunnable(attempt.attemptId)) throw new Error("Попытка исследования не разрешена владельцем или заблокирована");
   const manifest = executionManifestSchema.parse(attempt.manifest);
   const revision = store.getRevision(manifest.styleId, manifest.revision);
   if (!revision || revision.status !== "approved") throw new Error("Утверждённая редакция для попытки больше недоступна");
@@ -156,7 +185,7 @@ export const runOpenAiAttempt = async (
   }
   store.updateExecutionAttempt(attempt.attemptId, "running", { providerResponseId: body.id });
   try {
-    const assets = await collectGeneratedAssets(body.output ?? [], manifest);
+    const collected = await collectGeneratedAssets(body.output ?? [], manifest);
     const text = extractResponseText(body);
     const result: ExecutionResponse = {
       jobId: manifest.jobId,
@@ -165,7 +194,19 @@ export const runOpenAiAttempt = async (
       provider: "openai:responses",
       providerResponseId: body.id,
       ...(text ? { text } : {}),
-      assets,
+      ...collected,
+      executionMetadata: {
+        model,
+        parameters: {
+          operation: manifest.operation,
+          ...(imageTask ? {
+            imageGeneration: {
+              size: "auto", quality: "medium", output_format: "png",
+              background: manifest.expected.alpha ? "transparent" : "opaque",
+            },
+          } : {}),
+        },
+      },
       completedAt: new Date().toISOString(),
     };
     return await importExecutionResponse(store, dataDirectory, result);
@@ -198,12 +239,23 @@ export const reconcileOpenAiAttempt = async (
   if (body.id !== id || body.status !== "completed") throw new Error("Внешний вызов ещё не завершён; повторная отправка запрещена");
   const manifest = executionManifestSchema.parse(attempt.manifest);
   try {
-    const assets = await collectGeneratedAssets(body.output ?? [], manifest);
+    const collected = await collectGeneratedAssets(body.output ?? [], manifest);
     const text = extractResponseText(body);
     return await importExecutionResponse(store, dataDirectory, {
       jobId: manifest.jobId, attemptId: manifest.attemptId, manifestSha256: sha256(canonicalJson(manifest)),
       provider: "openai:responses", providerResponseId: id, ...(text ? { text } : {}),
-      assets, completedAt: new Date().toISOString(),
+      ...collected,
+      executionMetadata: {
+        model: process.env.OPENAI_MODEL || "gpt-4.1",
+        parameters: {
+          operation: manifest.operation,
+          imageGeneration: {
+            size: "auto", quality: "medium", output_format: "png",
+            background: manifest.expected.alpha ? "transparent" : "opaque",
+          },
+        },
+      },
+      completedAt: new Date().toISOString(),
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Сверенный ответ OpenAI не прошёл проверку";

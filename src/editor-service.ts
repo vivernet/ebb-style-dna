@@ -6,6 +6,8 @@ import { analyzeReferenceCatalog, createReferenceDraft } from "./reference-analy
 import { getReferenceCatalogId, readReferenceCatalog, referenceCatalogSchema } from "./reference-catalog.js";
 import { EditorStore, type EditorRevision, type SaveRevisionResult } from "./editor-store.js";
 import { editorPage } from "./editor-page.js";
+import { assetStudyPage } from "./asset-study-page.js";
+import { assetStudyRatingSchema, authorizeAndStartAssetStudy, prepareAssetStudy } from "./asset-study.js";
 import { describePassport } from "./operations.js";
 import { stylePassportSchema, type StylePassport } from "./style.js";
 import { createExecutionManifest, enqueueExecution, importExecutionResponse, recoverInterruptedExecutions, type ExecutionManifest } from "./execution.js";
@@ -83,6 +85,8 @@ interface CreateJobRequest {
   operation?: "analysis" | "generation" | "edit";
   /** ID локального исходника для правки. */
   sourceId?: string;
+  /** Конкретное изменение выбранного исходника. */
+  editInstruction?: string;
   /** Получатель, которому пользователь разрешает передачу. */
   recipient?: string;
   /** Явное подтверждение передачи выбранных изображений. */
@@ -107,7 +111,7 @@ interface FailExecutionRequest {
 
 /** Сохранённый файл результата, доступный через защищённый локальный маршрут. */
 interface StoredResultAsset {
-  /** Безопасное имя локального PNG. */
+  /** Безопасное имя локального растрового файла. */
   filename?: string;
   /** Абсолютный путь файла в каталоге данных. */
   path?: string;
@@ -119,12 +123,70 @@ interface StoredResultAsset {
   height?: number;
   /** Наличие альфа-канала. */
   hasAlpha?: boolean;
+  /** MIME-тип фактического файла результата. */
+  mimeType?: "image/png" | "image/jpeg" | "image/webp";
+  /** Количество кадров или страниц. */
+  pages?: number;
+  /** Измеренные метрики растровых каналов. */
+  rasterMetrics?: unknown;
+}
+
+/** Сохранённая копия исходника, зарегистрированного для правки. */
+interface StoredParentAsset extends StoredResultAsset {
+  /** ID доверенного исходника в каталоге референсов. */
+  id?: string;
 }
 
 /** Файлы, связанные с принятым ответом. */
 interface StoredExecutionResult {
   /** Графические ассеты исполнителя. */
   assets?: StoredResultAsset[];
+  /** Исходные ассеты, преобразованные в принятый формат. */
+  sourceAssets?: StoredResultAsset[];
+  /** Проверенная копия исходника, переданного для правки. */
+  parentAsset?: StoredParentAsset;
+  /** Описание перекодирования от ответа провайдера к принятому файлу. */
+  transformations?: StoredResultTransformation[];
+}
+
+/** Безопасные технические метрики растрового преобразования. */
+interface StoredResultTransformation {
+  /** Имя исходного ответа. */
+  sourceFilename: string;
+  /** Имя принятого результата. */
+  outputFilename: string;
+  /** Описание локальных операций. */
+  description: string;
+  /** Число изменённых alpha-пикселей. */
+  alphaMismatchPixels: number;
+  /** Максимальный сдвиг alpha-границы. */
+  alphaBoundsDeltaPx: number;
+}
+
+/** Публичные параметры исполнения, доступные в отчёте после раскрытия. */
+interface StoredExecutionResultWithMetadata extends StoredExecutionResult {
+  /** Модель и параметры без секретов или исходных байтов. */
+  executionMetadata?: unknown;
+}
+
+/** Отдельное подтверждение владельца для запуска внешнего пилота. */
+interface StudyAuthorizationRequest {
+  /** Подтверждает осознанный запуск серии из 48 генераций. */
+  confirm48ImageRun?: boolean;
+}
+
+/** Отдельное подтверждение владельца для раскрытия условий. */
+interface StudyRevealRequest {
+  /** Разрешает показать закрытое соответствие после оценок. */
+  confirmReveal?: boolean;
+}
+
+/** Подтверждение вручную закрыть сломанную попытку как заблокированную. */
+interface StudyBlockRequest {
+  /** Явное решение владельца прекратить сверку попытки. */
+  confirmBlock?: boolean;
+  /** Причина блокировки без закрытых полей исследования. */
+  reason?: string;
 }
 
 /** Источник каталога после явного выбора для новой попытки. */
@@ -143,6 +205,15 @@ interface ExecutionSourceInput {
   transferAllowed: true;
 }
 
+/** Делит текст приёмки на оцениваемые предложения или строки. */
+const splitBriefAcceptance = (acceptance?: string): string[] => (acceptance ?? "").split(/\n+|;\s*|(?<=[.!?])\s+/u).map(
+  /** Обрезает пробелы вокруг одного условия приёмки. */
+  (item) => item.trim(),
+).filter(
+  /** Исключает пустые строки и разделители. */
+  Boolean,
+);
+
 /** Подготавливает безопасную браузерную проекцию попытки без исходных байтов. */
 const sanitizeExecutionAttempt = (attempt: import("./editor-store.js").ExecutionAttempt): import("./editor-store.js").ExecutionAttempt => {
   const manifest = attempt.manifest as ExecutionManifest;
@@ -151,10 +222,23 @@ const sanitizeExecutionAttempt = (attempt: import("./editor-store.js").Execution
     return safeInput;
   }) };
   const result = attempt.result as StoredExecutionResult | undefined;
-  const safeResult = result ? { ...result, assets: result.assets?.map(function removeLocalPath(asset) {
+  /** Убирает локальный путь из сериализуемой ссылки на исходник. */
+  const safeParentAsset = (asset: StoredParentAsset): Omit<StoredParentAsset, "path"> => {
     const { path: _path, ...safeAsset } = asset;
     return safeAsset;
-  }) } : undefined;
+  };
+  const safeResult = result ? {
+    ...result,
+    assets: result.assets?.map(function removeLocalPath(asset) {
+      const { path: _path, ...safeAsset } = asset;
+      return safeAsset;
+    }),
+    sourceAssets: result.sourceAssets?.map(function removeSourcePath(asset) {
+      const { path: _path, ...safeAsset } = asset;
+      return safeAsset;
+    }),
+    ...(result.parentAsset ? { parentAsset: safeParentAsset(result.parentAsset) } : {}),
+  } : undefined;
   return { ...attempt, manifest: safeManifest, ...(safeResult ? { result: safeResult } : {}) };
 };
 
@@ -373,6 +457,7 @@ export const startEditorServer = async (options: EditorServerOptions): Promise<E
   const store = new EditorStore(dataDirectory);
   await recoverInterruptedExecutions(store, dataDirectory);
   const token = randomBytes(24).toString("hex");
+  let boundPort = options.port;
   const server: Server = createServer(
     /** Проверяет маршрут и выполняет локальную операцию интерфейса. */
     async (request, response) => {
@@ -384,25 +469,227 @@ export const startEditorServer = async (options: EditorServerOptions): Promise<E
         response.end(editorPage(token));
         return;
       }
-      if (!isSameLocalOrigin(request, token, options.port)) {
+      if (request.method === "GET" && url.pathname === "/studies") {
+        response.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
+        response.end(assetStudyPage(token));
+        return;
+      }
+      if (!isSameLocalOrigin(request, token, boundPort)) {
         sendJson(response, 403, { error: "Локальная сессия истекла или запрос пришёл с другого источника" });
         return;
       }
       const executionMatch = url.pathname.match(/^\/api\/executions\/([^/]+)(?:\/(import|run|cancel|reconcile|start|fail))?$/u);
-      const assetMatch = url.pathname.match(/^\/api\/executions\/([^/]+)\/assets\/([\w.-]+\.png)$/u);
+      const studiesMatch = url.pathname.match(/^\/api\/studies(?:\/([^/]+)(?:\/(.*))?)?$/u);
+      const assetMatch = url.pathname.match(/^\/api\/executions\/([^/]+)\/assets\/([\w.-]+\.(?:png|jpe?g|webp))$/u);
       if (request.method === "GET" && assetMatch) {
-        const attempt = store.getExecutionAttempt(decodeURIComponent(assetMatch[1] ?? ""));
+        const assetAttemptId = decodeURIComponent(assetMatch[1] ?? "");
+        if (store.isExecutionAttemptHidden(assetAttemptId)) { sendJson(response, 404, { error: "Файл результата не найден" }); return; }
+        const attempt = store.getExecutionAttempt(assetAttemptId);
         const filename = assetMatch[2] ?? "";
         const result = attempt?.result as StoredExecutionResult | undefined;
-        const asset = result?.assets?.find(
-          /** Ищет только PNG, перечисленный в результате этой попытки. */
+        const asset = [...(result?.assets ?? []), ...(result?.sourceAssets ?? [])].find(
+          /** Ищет файл, перечисленный в принятом результате этой попытки. */
           (item) => item.filename === filename && item.path,
         );
-        if (!asset?.path) { sendJson(response, 404, { error: "PNG результата не найден" }); return; }
+        if (!asset?.path) { sendJson(response, 404, { error: "Файл результата не найден" }); return; }
         const bytes = await readFile(asset.path);
-        response.writeHead(200, { "content-type": "image/png", "cache-control": "no-store" });
+        response.writeHead(200, { "content-type": asset.mimeType ?? (filename.endsWith(".webp") ? "image/webp" : "image/png"), "cache-control": "no-store" });
         response.end(bytes);
         return;
+      }
+      if (studiesMatch) {
+        const studyId = studiesMatch[1] ? decodeURIComponent(studiesMatch[1]) : "";
+        const action = studiesMatch[2] ?? "";
+        if (request.method === "GET" && !studyId) {
+          const styleId = url.searchParams.get("styleId");
+          if (!styleId) throw new Error("Укажите styleId для списка исследований");
+          sendJson(response, 200, { studies: store.listAssetStudies(styleId) });
+          return;
+        }
+        if (request.method === "POST" && !studyId) {
+          const result = await prepareAssetStudy(store, await readJsonBody(request));
+          sendJson(response, 201, result);
+          return;
+        }
+        const study = store.getAssetStudy(studyId);
+        if (!study) { sendJson(response, 404, { error: "Исследование не найдено" }); return; }
+        const slots = store.listAssetStudySlots(studyId);
+        const revision = store.getRevision(study.styleId, study.revision);
+        if (!revision) throw new Error("Редакция исследования не найдена");
+        /** Проецирует принятые файлы без локальных путей и служебных ID попытки.
+         * @param slot Внутренний слот исследования.
+         * @returns Метаданные файла и закрытый маршрут выдачи через случайный ID.
+         */
+        const safeAssets = (slot: typeof slots[number]) => {
+          const result = slot.result as StoredExecutionResultWithMetadata | undefined;
+          return (result?.assets ?? []).filter(
+            /** Исключает файлы без проверяемого имени или SHA-256. */
+            (asset) => asset.filename && asset.sha256,
+          ).map(
+            /** Возвращает безопасные метаданные и маршрут по случайному ID. */
+            (asset) => ({
+            filename: asset.filename,
+            mimeType: asset.mimeType ?? (asset.filename?.endsWith(".webp") ? "image/webp" : "image/png"),
+            width: asset.width,
+            height: asset.height,
+            sha256: asset.sha256,
+            rasterMetrics: asset.rasterMetrics,
+            url: `/api/studies/${encodeURIComponent(studyId)}/assets/${encodeURIComponent(slot.blindId)}/${encodeURIComponent(asset.filename ?? "")}`,
+          }),
+          );
+        };
+        if (request.method === "GET" && action === "blind") {
+          const publicStudy = { id: study.id, createdAt: study.createdAt, authorizedAt: study.authorizedAt, revealedAt: study.revealedAt };
+          const blindSlots = slots.map(
+            /** Формирует безопасный пакет карточки, не включая условие и промпт. */
+            (slot) => {
+            const brief = revision.passport.briefs.find(
+              /** Находит бриф, чтобы показать общие для всех условий критерии. */
+              (item) => item.id === slot.briefId,
+            );
+            if (!brief) throw new Error("Бриф слота исследования больше недоступен");
+            return {
+              blindId: slot.blindId,
+              category: slot.category,
+              subject: slot.subject,
+              acceptance: brief.acceptance,
+              acceptanceCriteria: splitBriefAcceptance(brief.acceptance),
+              profile: brief.profile,
+              transformations: (slot.result as StoredExecutionResultWithMetadata | undefined)?.transformations ?? [],
+              rules: revision.passport.rules.filter(
+                /** Оставляет общие и применимые к категории правила. */
+                (rule) => rule.scope === "all" || rule.scope === slot.category,
+              ).map(
+                /** Убирает из оценочного пакета поля правила, не нужные оценщику. */
+                (rule) => ({ id: rule.id, text: rule.text }),
+              ),
+              status: slot.status,
+              statusNote: slot.statusNote,
+              assets: safeAssets(slot),
+              rating: slot.rating,
+            };
+          });
+          sendJson(response, 200, { study: publicStudy, slots: blindSlots });
+          return;
+        }
+        if (request.method === "GET" && action.startsWith("assets/")) {
+          const [, blindId, filename] = action.split("/");
+          const slot = slots.find(
+            /** Сопоставляет случайный публичный ID с закрытой строкой базы. */
+            (item) => item.blindId === decodeURIComponent(blindId ?? ""),
+          );
+          if (!slot || !filename || !/^[\w.-]+\.(?:png|webp)$/u.test(decodeURIComponent(filename))) {
+            sendJson(response, 404, { error: "Слепой файл не найден" });
+            return;
+          }
+          const result = slot.result as StoredExecutionResult | undefined;
+          const asset = result?.assets?.find(
+            /** Выбирает только принятый файл этого слота. */
+            (item) => item.filename === decodeURIComponent(filename) && item.path,
+          );
+          if (!asset?.path) { sendJson(response, 404, { error: "Результат слота ещё недоступен" }); return; }
+          const bytes = await readFile(asset.path);
+          response.writeHead(200, { "content-type": asset.mimeType ?? (filename.endsWith(".webp") ? "image/webp" : "image/png"), "cache-control": "no-store" });
+          response.end(bytes);
+          return;
+        }
+        if (request.method === "POST" && action === "authorize") {
+          const body = await readJsonBody(request) as StudyAuthorizationRequest;
+          if (body.confirm48ImageRun !== true) throw new Error("Подтвердите отдельно запуск внешней серии из 48 изображений");
+          const result = authorizeAndStartAssetStudy(store, dataDirectory, studyId);
+          sendJson(response, 200, result);
+          return;
+        }
+        if (request.method === "POST" && action.startsWith("reconcile/")) {
+          if (!study.authorizedAt || study.revealedAt) throw new Error("Сверка доступна только для разрешённого исследования до раскрытия");
+          const blindId = decodeURIComponent(action.slice("reconcile/".length));
+          const slot = slots.find(
+            /** Находит слот только по случайному ID оценщика. */
+            (item) => item.blindId === blindId,
+          );
+          if (!slot || slot.status !== "needs-reconciliation") throw new Error("Для этого слепого слота нет внешнего ответа для сверки");
+          const attempt = store.getExecutionAttempt(slot.attemptId);
+          if (!attempt || attempt.mode !== "openai") throw new Error("Сверка недоступна для слота");
+          const reconciled = await reconcileOpenAiAttempt(store, dataDirectory, attempt);
+          sendJson(response, 200, { status: reconciled.status });
+          return;
+        }
+        if (request.method === "POST" && action.startsWith("block/")) {
+          if (study.revealedAt) throw new Error("Исследование уже раскрыто");
+          const blindId = decodeURIComponent(action.slice("block/".length));
+          const slot = slots.find(
+            /** Находит слот по случайному ID для явного ручного закрытия. */
+            (item) => item.blindId === blindId,
+          );
+          const body = await readJsonBody(request) as StudyBlockRequest;
+          if (!slot || slot.status !== "needs-reconciliation" || body.confirmBlock !== true) {
+            throw new Error("Подтвердите ручное закрытие только слота, ожидающего сверки");
+          }
+          store.blockAssetStudySlot(slot.id, body.reason?.trim() || "BLOCKED: владелец прекратил сверку внешнего вызова");
+          sendJson(response, 200, { status: "blocked" });
+          return;
+        }
+        if (request.method === "POST" && action.startsWith("ratings/")) {
+          const blindId = decodeURIComponent(action.slice("ratings/".length));
+          const slot = slots.find(
+            /** Находит внутренний слот по случайному ID оценщика. */
+            (item) => item.blindId === blindId,
+          );
+          if (!slot) throw new Error("Слепой слот не найден");
+          const brief = revision.passport.briefs.find(
+            /** Загружает критерии того же утверждённого брифа. */
+            (item) => item.id === slot.briefId,
+          );
+          if (!brief) throw new Error("Бриф слота исследования не найден");
+          const rating = assetStudyRatingSchema.parse(await readJsonBody(request));
+          const expectedBrief = ["subject", ...splitBriefAcceptance(brief.acceptance).map(
+            /** Создаёт стабильный ID условия для оценки этого брифа. */
+            (_criterion, index) => `acceptance-${index + 1}`,
+          )].sort();
+          const receivedBrief = rating.briefScores.map(
+            /** Собирает ID критериев из оценки клиента. */
+            (item) => item.criterionId,
+          ).sort();
+          const expectedRules = revision.passport.rules.filter(
+            /** Находит применимые ID правил паспорта. */
+            (rule) => rule.scope === "all" || rule.scope === slot.category,
+          ).map(
+            /** Собирает стабильные ID правил для проверки полноты оценки. */
+            (rule) => rule.id,
+          ).sort();
+          const receivedRules = rating.ruleScores.map(
+            /** Собирает ID правил из оценки клиента. */
+            (item) => item.ruleId,
+          ).sort();
+          if (JSON.stringify(expectedBrief) !== JSON.stringify(receivedBrief) || JSON.stringify(expectedRules) !== JSON.stringify(receivedRules)) {
+            throw new Error("Оценка должна включать каждый пункт брифа и все применимые ID правил ровно один раз");
+          }
+          store.saveAssetStudyRating(slot.id, rating);
+          sendJson(response, 200, { saved: true });
+          return;
+        }
+        if (request.method === "POST" && action === "reveal") {
+          const body = await readJsonBody(request) as StudyRevealRequest;
+          if (body.confirmReveal !== true) throw new Error("Подтвердите раскрытие условий исследования");
+          sendJson(response, 200, { study: store.revealAssetStudy(studyId) });
+          return;
+        }
+        if (request.method === "GET" && action === "report") {
+          if (!study.revealedAt) throw new Error("Условия остаются скрытыми до фиксации оценок и решения владельца");
+          const reportSlots = slots.map(
+            /** Формирует отчёт, раскрываемый только после завершения оценки. */
+            (slot) => {
+            const result = slot.result as StoredExecutionResultWithMetadata | undefined;
+            return {
+              blindId: slot.blindId, condition: slot.condition, category: slot.category, subject: slot.subject,
+              briefId: slot.briefId, replicate: slot.replicate, prompt: slot.prompt, status: slot.status,
+              statusNote: slot.statusNote, rating: slot.rating, assets: safeAssets(slot),
+              executionMetadata: result?.executionMetadata,
+            };
+          });
+          sendJson(response, 200, { study, slots: reportSlots });
+          return;
+        }
       }
       if (request.method === "POST" && url.pathname === "/api/executions") {
         const body = await readJsonBody(request, MAX_EXECUTION_BODY_BYTES) as CreateExecutionRequest;
@@ -413,6 +700,7 @@ export const startEditorServer = async (options: EditorServerOptions): Promise<E
       }
       if (executionMatch) {
         const attemptId = decodeURIComponent(executionMatch[1] ?? "");
+        if (store.isExecutionAttemptHidden(attemptId)) { sendJson(response, 404, { error: "Попытка не найдена" }); return; }
         const action = executionMatch[2] ?? "";
         if (request.method === "GET" && !action) {
           const attempt = store.getExecutionAttempt(attemptId);
@@ -589,6 +877,9 @@ export const startEditorServer = async (options: EditorServerOptions): Promise<E
             executionAttempts: store.listJobs(styleId).flatMap(
               /** Собирает историю попыток для заданий открытого стиля. */
               (job) => store.listExecutionAttempts(job.id),
+            ).filter(
+              /** Не раскрывает попытки слепого исследования через общий API стиля. */
+              (attempt) => !store.isExecutionAttemptHidden(attempt.attemptId),
             ).map(
               /** Убирает байты референсов и системные пути из браузерного ответа. */
               (attempt) => sanitizeExecutionAttempt(attempt),
@@ -619,7 +910,7 @@ export const startEditorServer = async (options: EditorServerOptions): Promise<E
             (item) => item.id === body.briefId,
           );
           if (!revision || !brief) throw new Error("Утверждённая редакция или бриф не найдены");
-          if (brief.profile.format !== "PNG") throw new Error("Прямое графическое исполнение plan-4 сейчас принимает только PNG профиль");
+          if (brief.profile.format !== "PNG" && brief.profile.format !== "WebP") throw new Error("Исполнение поддерживает растровые профили PNG и WebP");
           const operation = body.operation ?? "generation";
           let inputs: ExecutionSourceInput[] = [];
           if (operation !== "generation") {
@@ -637,6 +928,7 @@ export const startEditorServer = async (options: EditorServerOptions): Promise<E
               );
             if (!references.length) throw new Error(operation === "analysis" ? "Нет референсов с разрешением на внешний анализ" : "Исходник не найден в каталоге");
             if (operation === "edit" && brief.sourceEditAllowed !== true) throw new Error("Бриф не разрешает передачу исходника для правки");
+            if (operation === "edit" && !body.editInstruction?.trim()) throw new Error("Укажите конкретное изменение исходника");
             inputs = await Promise.all(references.map(async function createSourceInput(reference) {
               return {
               id: reference.id,
@@ -652,7 +944,7 @@ export const startEditorServer = async (options: EditorServerOptions): Promise<E
           const prompt = operation === "analysis"
             ? `Проанализируй только стиль и визуальные закономерности переданных референсов. Верни наблюдения с кратким текстом и ссылками на ID входов.\n\n${job.content}`
             : operation === "edit"
-              ? `Правь только зарегистрированный исходник по применимым правилам и требованиям брифа. Сохрани узнаваемость исходного объекта.\n\n${job.content}`
+              ? `Измени только выбранный зарегистрированный исходник согласно этому указанию: ${body.editInstruction?.trim()}. Сохрани исходник и выдай изменённую версию. Примени также требования брифа.\n\n${job.content}`
               : job.content;
           const manifest = createExecutionManifest({
             jobId: job.id,
@@ -663,7 +955,7 @@ export const startEditorServer = async (options: EditorServerOptions): Promise<E
             briefId: brief.id,
             prompt,
             inputs,
-            expected: { format: "image/png", width: brief.profile.width, height: brief.profile.height, alpha: brief.profile.background === "transparent" },
+            expected: { format: brief.profile.format === "PNG" ? "image/png" : "image/webp", width: brief.profile.width, height: brief.profile.height, alpha: brief.profile.background === "transparent" },
           });
           const attempt = await enqueueExecution(store, manifest, body.mode === "openai" ? "openai" : "agent", body.recipient, process.cwd());
           const exportDirectory = resolve(dataDirectory, "exports");
@@ -704,9 +996,9 @@ export const startEditorServer = async (options: EditorServerOptions): Promise<E
     });
   });
   const boundAddress = server.address();
-  const actualPort = boundAddress && typeof boundAddress !== "string" ? boundAddress.port : options.port;
+  boundPort = boundAddress && typeof boundAddress !== "string" ? boundAddress.port : options.port;
   return {
-    port: actualPort,
+    port: boundPort,
     /** Останавливает сервер до закрытия базы данных. */
     close: async () => {
       await new Promise<void>(
