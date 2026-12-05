@@ -107,6 +107,7 @@ describe("очередь исполнения plan-4", () => {
     };
     try {
       const attempt = await enqueueExecution(store, manifest, "openai");
+      vi.stubEnv("OPENAI_API_KEY", "synthetic-test-key");
       vi.stubGlobal("fetch", async () => new Response(JSON.stringify({
         id: "resp_synthetic", output: [{ type: "image_generation_call", result: "bm90LWEtcG5n" }],
       }), { status: 200, headers: { "content-type": "application/json" } }));
@@ -117,6 +118,7 @@ describe("очередь исполнения plan-4", () => {
       expect(stored?.errorMessage).toBeTruthy();
     } finally {
       vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
       store.close();
     }
   });
@@ -138,6 +140,7 @@ describe("очередь исполнения plan-4", () => {
     };
     try {
       const attempt = await enqueueExecution(store, manifest, "openai");
+      vi.stubEnv("OPENAI_API_KEY", "synthetic-test-key");
       store.updateExecutionAttempt(attempt.attemptId, "needs-reconciliation", { providerResponseId: "resp_reconcile" });
       vi.stubGlobal("fetch", async () => new Response(JSON.stringify({
         id: "resp_reconcile", status: "completed", output: [{ type: "image_generation_call", result: "bm90LWEtcG5n" }],
@@ -149,6 +152,7 @@ describe("очередь исполнения plan-4", () => {
       expect(stored?.errorMessage).toBeTruthy();
     } finally {
       vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
       store.close();
     }
   });
