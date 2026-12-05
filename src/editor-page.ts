@@ -10,7 +10,7 @@ export const editorPage = (token: string): string => `<!doctype html>
   </style>
 </head>
 <body>
-<header><h1>Ebb Style DNA · локальный редактор паспортов</h1></header>
+<header><h1>Ebb Style DNA · локальный редактор паспортов</h1><a style="color:#fff" href="/studies">Слепое исследование ассетов</a></header>
 <main>
   <nav>
     <section><h2>Библиотека стилей</h2><div id="library"></div>
@@ -123,7 +123,7 @@ function renderEditor(record,detail) {
   $('editor').innerHTML='<div class="row"><div><h2>'+escapeHtml(passport.styleId)+'</h2><span class="badge">Редакция '+record.revision+' · '+record.status+'</span></div><div><label>Редакция для сравнения<select id="compareRevision">'+detail.revisions.map(
     /** Формирует пункт списка сохранённых редакций. */
     item=>'<option value="'+item.revision+'">'+item.revision+' · '+item.status+'</option>',
-  ).join('')+'</select></label></div></div><h3>Правила</h3><div id="rules"></div><button id="addRule">Добавить правило</button><h3>Брифы</h3><div id="briefs"></div><div class="row"><button id="save" class="primary">Сохранить черновик</button><button id="approve">Утвердить редакцию</button><button id="exportJson">Экспорт JSON</button><button id="exportMarkdown">Экспорт Markdown</button></div><label>Операция <select id="executionOperation"><option value="generation">Генерация</option><option value="analysis">Анализ референсов</option><option value="edit">Правка исходника</option></select></label><label>Исходник для правки · ID<input id="executionSourceId"></label><label><input id="confirmTransfer" type="checkbox"> Подтверждаю отправку изображений выбранному получателю</label><label>Исполнение <select id="executionMode"><option value="agent">Внешний агент</option><option value="openai">OpenAI Responses API</option></select></label><button id="createJob">Создать задание</button>';
+  ).join('')+'</select></label></div></div><h3>Правила</h3><div id="rules"></div><button id="addRule">Добавить правило</button><h3>Брифы</h3><div id="briefs"></div><div class="row"><button id="save" class="primary">Сохранить черновик</button><button id="approve">Утвердить редакцию</button><button id="exportJson">Экспорт JSON</button><button id="exportMarkdown">Экспорт Markdown</button></div><label>Операция <select id="executionOperation"><option value="generation">Генерация</option><option value="analysis">Анализ референсов</option><option value="edit">Правка исходника</option></select></label><label>Исходник для правки · ID<input id="executionSourceId"></label><label>Что изменить в исходнике<textarea id="executionEditInstruction" rows="3"></textarea></label><label><input id="confirmTransfer" type="checkbox"> Подтверждаю отправку изображений выбранному получателю</label><label>Исполнение <select id="executionMode"><option value="agent">Внешний агент</option><option value="openai">OpenAI Responses API</option></select></label><button id="createJob">Создать задание</button>';
   $('rules').innerHTML=passport.rules.map(
     /** Строит редактируемое правило вместе с основаниями. */
     (rule,index)=>ruleEditor(rule,index,record.analysis),
@@ -195,8 +195,14 @@ function renderEditor(record,detail) {
       const attemptsHtml=attempts.map(function renderAttempt(attempt){
         /** Графические ассеты, принятые для этой попытки. */
         const assets=(attempt.result&&attempt.result.assets)||[];
-        /** HTML-представление PNG результатов. */
-        const assetHtml=assets.map(function renderAsset(asset){return '<img alt="Результат попытки" width="180" src="/api/executions/'+escapeHtml(attempt.attemptId)+'/assets/'+escapeHtml(asset.filename)+'">';}).join('');
+        /** Исходники до локальной нормализации результата. */
+        const sourceAssets=(attempt.result&&attempt.result.sourceAssets)||[];
+        /** Исходник, зарегистрированный для направленной правки. */
+        const parentAsset=attempt.result&&attempt.result.parentAsset;
+        /** HTML-представление результатов и исходных ответов провайдера. */
+        const parentHtml=parentAsset?'<figure><img alt="Оригинал для правки" width="180" src="/api/executions/'+escapeHtml(attempt.attemptId)+'/assets/'+escapeHtml(parentAsset.filename)+'"><figcaption>Оригинал для правки · '+escapeHtml(parentAsset.mimeType||'')+' · SHA-256 '+escapeHtml(parentAsset.sha256||'')+'</figcaption></figure>':'';
+        /** Показывает оригинал и результат рядом, сохраняя остальные файлы ответа. */
+        const assetHtml=parentHtml+assets.map(function renderAsset(asset){return '<figure><img alt="Результат попытки '+escapeHtml(asset.mimeType||'')+'" width="180" src="/api/executions/'+escapeHtml(attempt.attemptId)+'/assets/'+escapeHtml(asset.filename)+'"><figcaption>'+escapeHtml(asset.mimeType||'')+' · '+escapeHtml(String(asset.width||''))+'×'+escapeHtml(String(asset.height||''))+' · SHA-256 '+escapeHtml(asset.sha256||'')+'</figcaption></figure>';}).join('')+sourceAssets.filter(function omitParentSource(asset){return !parentAsset||asset.filename!==parentAsset.filename;}).map(function renderSourceAsset(asset){return '<figure><img alt="Исходный ответ провайдера" width="180" src="/api/executions/'+escapeHtml(attempt.attemptId)+'/assets/'+escapeHtml(asset.filename)+'"><figcaption>Исходный ответ · '+escapeHtml(asset.mimeType||'')+' · SHA-256 '+escapeHtml(asset.sha256||'')+'</figcaption></figure>';}).join('');
         /** Текстовые наблюдения анализа или описание результата. */
         const textHtml=attempt.result&&attempt.result.text?'<pre>'+escapeHtml(attempt.result.text)+'</pre>':'';
         /** Доступное действие для текущего статуса. */
@@ -313,7 +319,7 @@ async function downloadExport(format,revision) {
 async function createJob(revision,briefId,mode,operation) {
   if(!briefId){message('Добавьте бриф перед созданием задания.',true);return;}
   /** Сохранённый снимок задания с точной редакцией и хэшем. */
-  const result=await api('/api/styles/'+encodeURIComponent(active)+'/jobs',{method:'POST',body:JSON.stringify({revision,briefId,mode,operation,sourceId:$('executionSourceId').value,recipient:$('recipient').value,confirmTransfer:$('confirmTransfer').checked})});
+  const result=await api('/api/styles/'+encodeURIComponent(active)+'/jobs',{method:'POST',body:JSON.stringify({revision,briefId,mode,operation,sourceId:$('executionSourceId').value,editInstruction:$('executionEditInstruction').value,recipient:$('recipient').value,confirmTransfer:$('confirmTransfer').checked})});
   message('Задание сохранено. Попытка '+result.attempt.attemptId+' · '+result.attempt.status); await openStyle(active,revision);
 }
 

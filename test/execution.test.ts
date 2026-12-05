@@ -15,6 +15,25 @@ import { startEditorServer } from "../src/editor-service.js";
 /** Каталоги временных баз, удаляемые после каждого набора проверок. */
 const temporaryDirectories: string[] = [];
 
+/** Создаёт PNG с прозрачными углами и видимым синтетическим силуэтом. */
+const makeTransparentTestPng = async (width: number, height: number): Promise<Buffer> => {
+  const pixels = Buffer.alloc(width * height * 4);
+  const left = Math.max(1, Math.floor(width / 4));
+  const top = Math.max(1, Math.floor(height / 4));
+  const right = Math.min(width - 2, Math.ceil(width * 3 / 4));
+  const bottom = Math.min(height - 2, Math.ceil(height * 3 / 4));
+  for (let y = top; y <= bottom; y += 1) {
+    for (let x = left; x <= right; x += 1) {
+      const offset = (y * width + x) * 4;
+      pixels[offset] = 12;
+      pixels[offset + 1] = 34;
+      pixels[offset + 2] = 56;
+      pixels[offset + 3] = 255;
+    }
+  }
+  return sharp(pixels, { raw: { width, height, channels: 4 } }).png().toBuffer();
+};
+
 /** Удаляет базы SQLite и синтетические файлы после теста. */
 afterEach(async () => {
   await Promise.all(temporaryDirectories.splice(0).map((directory) => rm(directory, { recursive: true, force: true })));
@@ -183,7 +202,7 @@ describe("очередь исполнения plan-4", () => {
       const job = await jobResponse.json() as { job: { id: string }; attempt: { attemptId: string }; manifest: Record<string, unknown> };
       const started = await call(`/api/executions/${job.attempt.attemptId}/start`, "POST", {});
       expect(started.status).toBe(200);
-      const png = await sharp({ create: { width: 512, height: 512, channels: 4, background: { r: 12, g: 34, b: 56, alpha: 0.3 } } }).png().toBuffer();
+      const png = await makeTransparentTestPng(512, 512);
       const response = {
         jobId: job.job.id,
         attemptId: job.attempt.attemptId,
@@ -226,7 +245,7 @@ describe("очередь исполнения plan-4", () => {
     };
     const attempt = await enqueueExecution(store, manifest, "agent");
     expect((await enqueueExecution(store, manifest, "agent")).attemptId).toBe(attempt.attemptId);
-    const imageBytes = await sharp({ create: { width: 8, height: 8, channels: 4, background: { r: 10, g: 20, b: 30, alpha: 0.5 } } }).png().toBuffer();
+    const imageBytes = await makeTransparentTestPng(8, 8);
     const response = {
       jobId: job.id,
       attemptId: attempt.attemptId,
@@ -244,6 +263,21 @@ describe("очередь исполнения plan-4", () => {
     await expect(importExecutionResponse(store, dataDirectory, { ...response, text: "другой результат" }))
       .rejects.toThrow("Для этой попытки уже принят другой ответ");
     expect(store.getExecutionAttempt(attempt.attemptId)?.status).toBe("succeeded");
+
+    const webpJob = store.createJob(passport.styleId, approved.revision, passport.briefs[0]!.id);
+    const webpManifest = {
+      ...manifest, jobId: webpJob.id, attemptId: randomUUID(), expected: { format: "image/webp" as const, width: 8, height: 8, alpha: true },
+    };
+    const webpAttempt = await enqueueExecution(store, webpManifest, "agent");
+    const webpBytes = await sharp(imageBytes).webp({ lossless: true }).toBuffer();
+    await expect(importExecutionResponse(store, dataDirectory, {
+      jobId: webpJob.id,
+      attemptId: webpAttempt.attemptId,
+      manifestSha256: sha256(canonicalJson(webpManifest)),
+      provider: "fixture:extension-mismatch",
+      assets: [{ filename: "result.png", dataBase64: webpBytes.toString("base64"), sha256: sha256(webpBytes), mimeType: "image/webp" }],
+      completedAt: new Date().toISOString(),
+    })).rejects.toThrow("Расширение файла result.png не совпадает с MIME-типом image/webp");
     store.close();
   });
 

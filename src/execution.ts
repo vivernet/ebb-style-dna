@@ -1,9 +1,9 @@
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile, readdir, rm, rmdir, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
-import sharp from "sharp";
 import { z } from "zod";
 import { EditorStore, type ExecutionAttempt, type ExecutionStatus } from "./editor-store.js";
+import { inspectRaster, validateRaster, type RasterMetrics } from "./image-assets.js";
 import { readReferenceCatalog } from "./reference-catalog.js";
 
 /** Источник, который явно разрешено передавать получателю. */
@@ -47,7 +47,7 @@ export const executionManifestSchema = z.object({
   /** Ожидаемые ограничения результата. */
   expected: z.object({
     /** Формат графического результата. */
-    format: z.literal("image/png"),
+    format: z.enum(["image/png", "image/webp"]),
     /** Ожидаемая ширина в пикселях. */
     width: z.number().int().positive().optional(),
     /** Ожидаемая высота в пикселях. */
@@ -73,17 +73,59 @@ export const executionResponseSchema = z.object({
   providerResponseId: z.string().optional(),
   /** Текстовый ответ, если он создан. */
   text: z.string().optional(),
-  /** Графические результаты PNG. */
+  /** Графические результаты в формате брифа. */
   assets: z.array(z.object({
-    /** Безопасное имя PNG. */
-    filename: z.string().regex(/^[\w.-]+\.png$/u),
-    /** PNG-байты в base64. */
+    /** Безопасное имя PNG или WebP. */
+    filename: z.string().regex(/^[\w.-]+\.(?:png|webp)$/u),
+    /** Байты результата в base64. */
     dataBase64: z.string().min(1),
-    /** SHA-256 PNG-байтов. */
+    /** SHA-256 байтов результата. */
     sha256: z.string().regex(/^[a-f0-9]{64}$/u),
     /** MIME-тип файла. */
-    mimeType: z.literal("image/png"),
+    mimeType: z.enum(["image/png", "image/webp"]),
   })).default([]),
+  /** Исходные PNG-ответы, преобразованные в принятый формат. */
+  sourceAssets: z.array(z.object({
+    /** Безопасное имя исходного PNG, JPEG или WebP. */
+    filename: z.string().regex(/^[\w.-]+\.(?:png|jpe?g|webp)$/u),
+    /** Исходные байты в base64. */
+    dataBase64: z.string().min(1),
+    /** SHA-256 исходных байтов. */
+    sha256: z.string().regex(/^[a-f0-9]{64}$/u),
+    /** MIME-тип исходного файла. */
+    mimeType: z.enum(["image/png", "image/jpeg", "image/webp"]),
+  })).default([]),
+  /** Описание локального нормализующего преобразования. */
+  transformations: z.array(z.object({
+    /** Имя исходного файла. */
+    sourceFilename: z.string().regex(/^[\w.-]+\.png$/u),
+    /** Имя принятого результата. */
+    outputFilename: z.string().regex(/^[\w.-]+\.(?:png|webp)$/u),
+    /** Операции перекодирования. */
+    description: z.string().min(1),
+    /** Число изменённых alpha-пикселей. */
+    alphaMismatchPixels: z.number().int().nonnegative(),
+    /** Максимальное смещение alpha-границы в пикселях. */
+    alphaBoundsDeltaPx: z.number().int().nonnegative(),
+  })).default([]),
+  /** Фактическая модель и безсекретные параметры внешнего запуска. */
+  executionMetadata: z.object({
+    /** Идентификатор модели, если он передан каналом. */
+    model: z.string().optional(),
+    /** Публичные параметры запроса без секретов и исходных байтов. */
+    parameters: z.record(z.string(), z.unknown()).default({}),
+  }).optional(),
+  /** Исходный зарегистрированный ассет, если результат создан правкой. */
+  parentAsset: z.object({
+    /** ID исходника в доверенном каталоге. */
+    id: z.string().min(1),
+    /** Безопасное имя файла, сохранённое рядом с результатом. */
+    filename: z.string().regex(/^[\w.-]+\.(?:png|jpe?g|webp)$/u),
+    /** MIME-тип оригинала. */
+    mimeType: z.enum(["image/png", "image/jpeg", "image/webp"]),
+    /** SHA-256 исходных байтов. */
+    sha256: z.string().regex(/^[a-f0-9]{64}$/u),
+  }).optional(),
   /** Время завершения. */
   completedAt: z.string().datetime(),
 }).refine(
@@ -106,22 +148,34 @@ export type ExecutionManifest = z.infer<typeof executionManifestSchema>;
 /** Типизированный ответ. */
 export type ExecutionResponse = z.infer<typeof executionResponseSchema>;
 
-/** Сохранённое описание PNG в принятом ответе. */
-interface SavedPngAsset {
+/** Сохранённое описание графического файла. */
+interface SavedRasterAsset {
   /** Путь файла внутри каталога результатов. */
   path?: string;
   /** SHA-256 исходных байтов. */
   sha256?: string;
 }
 
-/** Результат попытки, прочитанный перед проверкой идемпотентности. */
-interface SavedExecutionResult {
-  /** Ранее принятые PNG файлы. */
-  assets?: SavedPngAsset[];
+/** Сохранённая копия исходника для направленной правки. */
+interface SavedParentAsset extends SavedRasterAsset {
+  /** Безопасное имя исходного файла. */
+  filename: string;
+  /** MIME-тип оригинала. */
+  mimeType: string;
 }
 
-/** Проверенный PNG и его фактические метаданные перед записью. */
-interface PendingPngAsset {
+/** Результат попытки, прочитанный перед проверкой идемпотентности. */
+interface SavedExecutionResult {
+  /** Ранее принятые файлы. */
+  assets?: SavedRasterAsset[];
+  /** Оригинальные файлы до локального преобразования. */
+  sourceAssets?: SavedRasterAsset[];
+  /** Исходный зарегистрированный файл, если результат создан правкой. */
+  parentAsset?: SavedParentAsset;
+}
+
+/** Проверенный файл и его фактические метаданные перед записью. */
+interface PendingRasterAsset {
   /** Имя файла внутри каталога попытки. */
   filename: string;
   /** Полный путь в каталоге данных. */
@@ -134,12 +188,18 @@ interface PendingPngAsset {
   height: number;
   /** Признак альфа-канала. */
   hasAlpha: boolean;
+  /** Число кадров или страниц. */
+  pages: number;
+  /** MIME-тип сохранённого файла. */
+  mimeType: "image/png" | "image/jpeg" | "image/webp";
+  /** Проверенные alpha-метрики. */
+  rasterMetrics: RasterMetrics;
   /** Проверенные исходные байты. */
   bytes: Buffer;
 }
 
-/** Проекция PNG без бинарных данных для базы и API. */
-interface PublicPngAsset {
+/** Проекция файла без бинарных данных для базы и API. */
+interface PublicRasterAsset {
   /** Имя файла. */
   filename: string;
   /** Полный путь в каталоге данных. */
@@ -152,6 +212,24 @@ interface PublicPngAsset {
   height: number;
   /** Фактическое наличие альфа-канала. */
   hasAlpha: boolean;
+  /** Количество кадров или страниц. */
+  pages: number;
+  /** MIME-тип сохранённого файла. */
+  mimeType: "image/png" | "image/jpeg" | "image/webp";
+  /** Проверенные alpha-метрики. */
+  rasterMetrics: RasterMetrics;
+}
+
+/** Необработанный графический файл из конверта ответа. */
+interface ExecutionResponseAssetInput {
+  /** Безопасное имя PNG или WebP. */
+  filename: string;
+  /** Байты файла в base64. */
+  dataBase64: string;
+  /** Заявленный SHA-256 исходных байтов. */
+  sha256: string;
+  /** Заявленный MIME-тип файла. */
+  mimeType: "image/png" | "image/jpeg" | "image/webp";
 }
 
 /** Вычисляет SHA-256 строки или буфера. */
@@ -257,7 +335,7 @@ export const enqueueExecution = async (
   return result;
 };
 
-/** Проверяет и принимает ответ, сохраняя PNG рядом с базой. */
+/** Проверяет и принимает ответ, сохраняя растры рядом с базой. */
 export const importExecutionResponse = async (
   store: EditorStore,
   dataDirectory: string,
@@ -280,7 +358,7 @@ export const importExecutionResponse = async (
   if (attempt.status === "succeeded" && attempt.responseSha256 === responseHash) {
     const savedResult = attempt.result as SavedExecutionResult | undefined;
     let filesPresent = true;
-    for (const asset of savedResult?.assets ?? []) {
+    for (const asset of [...(savedResult?.assets ?? []), ...(savedResult?.sourceAssets ?? [])]) {
       try {
         const savedBytes = await readFile(asset.path ?? "");
         if (sha256(savedBytes) !== asset.sha256) filesPresent = false;
@@ -289,25 +367,108 @@ export const importExecutionResponse = async (
     if (filesPresent) return attempt;
   }
   const manifest = executionManifestSchema.parse(attempt.manifest);
-  if (manifest.operation !== "analysis" && response.assets.length === 0) throw new Error("Для генерации или правки требуется графический PNG результат");
+  if (manifest.operation !== "analysis" && response.assets.length === 0) throw new Error("Для генерации или правки требуется графический результат");
   if (manifest.operation === "analysis" && !response.text) throw new Error("Для анализа требуется текстовый результат наблюдений");
   if (manifest.jobId !== response.jobId) throw new Error("ID задания не совпадает с манифестом");
   if (sha256(canonicalJson(manifest)) !== response.manifestSha256) throw new Error("Хэш манифеста в ответе не совпадает");
-  const assets: PendingPngAsset[] = [];
-  for (const asset of response.assets) {
+  const expectedMime = manifest.expected.format;
+  if (response.assets.some(
+    /** Проверяет согласованность MIME каждого принятого файла с профилем. */
+    (asset) => asset.mimeType !== expectedMime,
+  )) throw new Error("MIME-типы ассетов не совпадают с форматом брифа");
+  const filenames = new Set<string>();
+  const directory = resolve(dataDirectory, "results", response.attemptId);
+  /** Проверяет байты файла и собирает путь локального результата.
+   * @param asset Файл из ответа исполнителя.
+   * @param source Истинно, когда это оригинал до конвертации.
+   * @returns Проверенный файл с метаданными, готовый к сохранению.
+   */
+  const prepareAsset = async (
+    asset: ExecutionResponseAssetInput,
+    source = false,
+  ): Promise<PendingRasterAsset> => {
     const bytes = Buffer.from(asset.dataBase64, "base64");
     if (sha256(bytes) !== asset.sha256) throw new Error(`SHA-256 файла ${asset.filename} не совпадает`);
-    const metadata = await sharp(bytes, { failOn: "error" }).metadata();
-    if (metadata.format !== "png" || metadata.width === undefined || metadata.height === undefined) throw new Error(`Файл ${asset.filename} не является корректным PNG`);
-    if (manifest.expected.width && metadata.width !== manifest.expected.width) throw new Error("Ширина PNG не совпадает с брифом");
-    if (manifest.expected.height && metadata.height !== manifest.expected.height) throw new Error("Высота PNG не совпадает с брифом");
-    if (manifest.expected.alpha !== undefined && Boolean(metadata.hasAlpha) !== manifest.expected.alpha) throw new Error("Альфа-канал PNG не совпадает с брифом");
-    const directory = resolve(dataDirectory, "results", response.attemptId);
+    if (filenames.has(asset.filename)) throw new Error(`Имя файла ${asset.filename} повторяется в ответе`);
+    const extensionMatchesMime = asset.mimeType === "image/png"
+      ? asset.filename.endsWith(".png")
+      : asset.mimeType === "image/jpeg"
+        ? /\.jpe?g$/u.test(asset.filename)
+        : asset.filename.endsWith(".webp");
+    if (!extensionMatchesMime) throw new Error(`Расширение файла ${asset.filename} не совпадает с MIME-типом ${asset.mimeType}`);
+    filenames.add(asset.filename);
+    const metrics = await (source || manifest.expected.width === undefined || manifest.expected.height === undefined
+      ? inspectRaster(bytes)
+      : validateRaster(bytes, {
+        format: manifest.expected.format === "image/png" ? "PNG" : "WebP",
+        width: manifest.expected.width,
+        height: manifest.expected.height,
+        alpha: manifest.expected.alpha ?? false,
+      }));
+    const expectedFormat = asset.mimeType === "image/png" ? "png" : asset.mimeType === "image/jpeg" ? "jpeg" : "webp";
+    if (metrics.format !== expectedFormat) throw new Error(`Файл ${asset.filename} не соответствует MIME-типу`);
+    if (manifest.expected.width && !source && metrics.width !== manifest.expected.width) throw new Error("Ширина растра не совпадает с брифом");
+    if (manifest.expected.height && !source && metrics.height !== manifest.expected.height) throw new Error("Высота растра не совпадает с брифом");
+    if (!source && manifest.expected.alpha === true && (!metrics.hasAlpha || metrics.cornerAlpha.some(
+      /** Проверяет прозрачность каждого угла целевого файла. */
+      (alpha) => alpha !== 0,
+    ))) throw new Error("Профиль требует прозрачные углы и alpha-канал");
+    if (!source && manifest.expected.alpha === false && metrics.nonOpaquePixels !== 0) throw new Error("Непрозрачный профиль содержит прозрачные пиксели");
     const path = resolve(directory, asset.filename);
-    assets.push({ filename: asset.filename, path, sha256: asset.sha256, width: metadata.width, height: metadata.height, hasAlpha: Boolean(metadata.hasAlpha), bytes });
+    return {
+      filename: asset.filename, path, sha256: asset.sha256, width: metrics.width, height: metrics.height,
+      hasAlpha: metrics.hasAlpha, pages: metrics.pages, mimeType: asset.mimeType,
+      rasterMetrics: metrics, bytes,
+    };
+  };
+  const assets = await Promise.all(response.assets.map(
+    /** Подготавливает каждый принятый файл. */
+    (asset) => prepareAsset(asset),
+  ));
+  const responseSourceAssets = [...response.sourceAssets];
+  if (manifest.operation === "edit" && manifest.inputs[0] && !response.parentAsset) {
+    const parent = manifest.inputs[0];
+    const extension = parent.mimeType === "image/jpeg" ? "jpg" : parent.mimeType === "image/webp" ? "webp" : "png";
+    response.parentAsset = { id: parent.id, filename: `parent-original.${extension}`, mimeType: parent.mimeType, sha256: parent.sha256 };
+  }
+  if (response.parentAsset && manifest.operation === "edit") {
+    const parent = manifest.inputs.find(
+      /** Сверяет ссылку с исходником из манифеста. */
+      (input) => input.id === response.parentAsset?.id,
+    );
+    if (!parent || parent.sha256 !== response.parentAsset.sha256 || parent.mimeType !== response.parentAsset.mimeType) {
+      throw new Error("Исходник результата правки не совпадает с зарегистрированным входом");
+    }
+    if (!responseSourceAssets.some(
+      /** Проверяет, что оригинал ещё не приложен поставщиком. */
+      (asset) => asset.filename === response.parentAsset?.filename,
+    )) {
+      responseSourceAssets.push({
+        filename: response.parentAsset.filename,
+        dataBase64: parent.dataBase64,
+        sha256: parent.sha256,
+        mimeType: parent.mimeType,
+      });
+    }
+  }
+  const sourceAssets = await Promise.all(responseSourceAssets.map(
+    /** Подготавливает исходник до нормализации. */
+    (asset) => prepareAsset(asset, true),
+  ));
+  for (const transform of response.transformations) {
+    if (!sourceAssets.some(
+      /** Проверяет сохранение исходного файла, на который ссылается преобразование. */
+      (asset) => asset.filename === transform.sourceFilename,
+    ) || !assets.some(
+      /** Проверяет сохранение целевого файла, на который ссылается преобразование. */
+      (asset) => asset.filename === transform.outputFilename,
+    )) {
+      throw new Error("Запись преобразования не ссылается на сохранённые исходный и принятый файлы");
+    }
+    if (transform.alphaMismatchPixels !== 0 || transform.alphaBoundsDeltaPx !== 0) throw new Error("Преобразование изменило альфа-границу");
   }
   const createdFiles: string[] = [];
-  for (const asset of assets) {
+  for (const asset of [...sourceAssets, ...assets]) {
     await mkdir(resolve(dataDirectory, "results", response.attemptId), { recursive: true });
     try {
       await writeFile(asset.path, asset.bytes, { flag: "wx" });
@@ -319,12 +480,22 @@ export const importExecutionResponse = async (
       if (sha256(saved) !== asset.sha256) throw new Error(`В каталоге результата уже есть другой файл ${asset.filename}`);
     }
   }
-  const publicAssets: PublicPngAsset[] = assets.map(function omitBinaryBytes(asset) {
+  const publicAssets: PublicRasterAsset[] = assets.map(function omitBinaryBytes(asset) {
+    const { bytes: _bytes, ...metadata } = asset;
+    return metadata;
+  });
+  const publicSourceAssets: PublicRasterAsset[] = sourceAssets.map(function omitSourceBytes(asset) {
     const { bytes: _bytes, ...metadata } = asset;
     return metadata;
   });
   try {
-    return store.acceptExecutionResult(response.attemptId, responseHash, { ...response, assets: publicAssets });
+    return store.acceptExecutionResult(response.attemptId, responseHash, {
+      ...response, assets: publicAssets, sourceAssets: publicSourceAssets,
+      ...(response.parentAsset ? { parentAsset: {
+        ...response.parentAsset,
+        path: resolve(directory, response.parentAsset.filename),
+      } } : {}),
+    });
   } catch (error) {
     await Promise.all(createdFiles.map(
       /** Удаляет файл, если база данных отклонила результат. */
