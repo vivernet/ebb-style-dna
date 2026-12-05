@@ -108,13 +108,18 @@
           },
           "acceptance": {
             "type": "string"
+          },
+          "sourceEditAllowed": {
+            "default": false,
+            "type": "boolean"
           }
         },
         "required": [
           "id",
           "category",
           "subject",
-          "profile"
+          "profile",
+          "sourceEditAllowed"
         ],
         "additionalProperties": false
       }

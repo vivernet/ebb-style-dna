@@ -43,6 +43,8 @@ export const styleBriefSchema = z.object({
   profile: outputProfileSchema,
   /** Условия приёмки результата, если заданы. */
   acceptance: z.string().optional(),
+  /** Явно разрешает отправить зарегистрированный исходник для правки. По умолчанию передача запрещена. */
+  sourceEditAllowed: z.boolean().default(false),
 });
 
 /** Машиночитаемый паспорт с правилами и брифами. */

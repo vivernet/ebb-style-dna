@@ -6,6 +6,10 @@ import { analyzeReferenceCatalog, createReferenceDraft } from "./reference-analy
 import { importReferenceManifest } from "./reference-catalog.js";
 import { stylePassportSchema } from "./style.js";
 import { startEditorServer } from "./editor-service.js";
+import { EditorStore } from "./editor-store.js";
+import { importExecutionResponse, recoverInterruptedExecutions } from "./execution.js";
+import { runOpenAiAttempt } from "./openai-adapter.js";
+import { runMcpServer } from "./mcp.js";
 
 /** Извлекает значения и переключатели из аргументов вложенной команды. */
 const parseOptions = (args: string[]): Map<string, string | true> => {
@@ -93,6 +97,87 @@ const runReferenceCommand = async (args: string[]): Promise<void> => {
 
 /** Выполняет команду CLI и направляет ошибки в stderr с ненулевым кодом. */
 async function main(args: string[]): Promise<void> {
+  if (args[0] === "mcp") {
+    const options = parseOptions(args.slice(1));
+    const dataDirectory = resolve(optionText(options, "--data-dir"));
+    if ([...options.keys()].some(
+      /** Отклоняет не относящиеся к каталогу параметры MCP-сервера. */
+      (key) => key !== "--data-dir",
+    )) throw new Error("Для mcp поддерживается только --data-dir");
+    await runMcpServer(dataDirectory);
+    return;
+  }
+  if (args[0] === "execution") {
+    const [action, ...rest] = args.slice(1);
+    if (action === "export") {
+      const [dataDir, attemptId, outputPath] = rest;
+      if (!dataDir || !attemptId) throw new Error("Использование: execution export <data-dir> <attempt-id> [output.json]");
+      const store = new EditorStore(resolve(dataDir));
+      await recoverInterruptedExecutions(store, resolve(dataDir));
+      try {
+        const attempt = store.getExecutionAttempt(attemptId);
+        if (!attempt) throw new Error("Попытка не найдена");
+        const content = `${JSON.stringify(attempt.manifest, null, 2)}\n`;
+        if (outputPath) await (await import("node:fs/promises")).writeFile(resolve(outputPath), content, "utf8");
+        else process.stdout.write(content);
+      } finally { store.close(); }
+      return;
+    }
+    if (action === "get") {
+      const [dataDir, attemptId] = rest;
+      if (!dataDir || !attemptId) throw new Error("Использование: execution get <data-dir> <attempt-id>");
+      const store = new EditorStore(resolve(dataDir));
+      await recoverInterruptedExecutions(store, resolve(dataDir));
+      try {
+        const attempt = store.getExecutionAttempt(attemptId);
+        if (!attempt) throw new Error("Попытка не найдена");
+        process.stdout.write(`${JSON.stringify(attempt, null, 2)}\n`);
+      } finally { store.close(); }
+      return;
+    }
+    if (action === "import") {
+      const [dataDir, responseFile] = rest;
+      if (!dataDir || !responseFile) throw new Error("Использование: execution import <data-dir> <response.json>");
+      const store = new EditorStore(resolve(dataDir));
+      await recoverInterruptedExecutions(store, resolve(dataDir));
+      try {
+        const response = JSON.parse(await readFile(responseFile, "utf8")) as unknown;
+        const attempt = await importExecutionResponse(store, resolve(dataDir), response);
+        process.stdout.write(`${JSON.stringify(attempt, null, 2)}\n`);
+      } finally { store.close(); }
+      return;
+    }
+    if (action === "run") {
+      const [dataDir, attemptId] = rest;
+      if (!dataDir || !attemptId) throw new Error("Использование: execution run <data-dir> <attempt-id>");
+      const store = new EditorStore(resolve(dataDir));
+      await recoverInterruptedExecutions(store, resolve(dataDir));
+      try {
+        const attempt = store.getExecutionAttempt(attemptId);
+        if (!attempt) throw new Error("Попытка не найдена");
+        process.stdout.write(`${JSON.stringify(await runOpenAiAttempt(store, resolve(dataDir), attempt), null, 2)}\n`);
+      } finally { store.close(); }
+      return;
+    }
+    if (action === "start" || action === "fail") {
+      const [dataDir, attemptId, ...messageParts] = rest;
+      if (!dataDir || !attemptId) throw new Error(`Использование: execution ${action} <data-dir> <attempt-id>${action === "fail" ? " <сообщение>" : ""}`);
+      const store = new EditorStore(resolve(dataDir));
+      await recoverInterruptedExecutions(store, resolve(dataDir));
+      try {
+        const attempt = store.getExecutionAttempt(attemptId);
+        if (!attempt) throw new Error("Попытка не найдена");
+        if (action === "start") {
+          if (attempt.mode !== "agent" || !store.claimAgentAttempt(attemptId)) throw new Error("Внешняя попытка уже запущена или закрыта");
+        } else if (!messageParts.length || !store.failExecutionAttempt(attemptId, messageParts.join(" "))) {
+          throw new Error("Нельзя завершить попытку с этой ошибкой");
+        }
+        process.stdout.write(`${JSON.stringify(store.getExecutionAttempt(attemptId), null, 2)}\n`);
+      } finally { store.close(); }
+      return;
+    }
+    throw new Error("Использование: execution <export|get|import|run|start|fail> ...");
+  }
   if (args[0] === "serve") {
     const options = parseOptions(args.slice(1));
     const unknownOption = [...options.keys()].find(
@@ -134,7 +219,7 @@ async function main(args: string[]): Promise<void> {
   }
   const [command, file, briefId] = args;
   if (!command || !file || !["validate", "describe", "handoff"].includes(command)) {
-    throw new Error("Использование: ebb-style-dna <validate|describe|handoff> <passport.json> [brief-id], ebb-style-dna serve [--data-dir <path>] [--port <port>] или ebb-style-dna references <import|analyze|draft> ...");
+    throw new Error("Использование: ebb-style-dna <validate|describe|handoff> <passport.json> [brief-id], serve [--data-dir <path>] [--port <port>], execution <export|get|import|run|start|fail> ... или mcp --data-dir <path>");
   }
   const raw = await readFile(file, "utf8");
   let input: unknown;

@@ -22,7 +22,7 @@ export const editorPage = (token: string): string => `<!doctype html>
     </section>
     <section><h2>Импортированные изображения</h2><div id="catalogs" class="muted">Каталоги не найдены</div>
       <label>Анализ<select id="analysisMode"><option value="local">Локальные измерения</option><option value="fixture">Синтетический анализатор plan-2</option><option value="http">Внешний анализатор HTTP</option></select></label>
-      <label>Получатель<input id="recipient" placeholder="идентификатор получателя"></label>
+      <label>Получатель<input id="recipient" placeholder="для OpenAI: openai:responses"></label>
       <button id="analyze" class="primary" disabled>Запустить анализ</button>
     </section>
   </nav>
@@ -123,7 +123,7 @@ function renderEditor(record,detail) {
   $('editor').innerHTML='<div class="row"><div><h2>'+escapeHtml(passport.styleId)+'</h2><span class="badge">Редакция '+record.revision+' · '+record.status+'</span></div><div><label>Редакция для сравнения<select id="compareRevision">'+detail.revisions.map(
     /** Формирует пункт списка сохранённых редакций. */
     item=>'<option value="'+item.revision+'">'+item.revision+' · '+item.status+'</option>',
-  ).join('')+'</select></label></div></div><h3>Правила</h3><div id="rules"></div><button id="addRule">Добавить правило</button><h3>Брифы</h3><div id="briefs"></div><div class="row"><button id="save" class="primary">Сохранить черновик</button><button id="approve">Утвердить редакцию</button><button id="exportJson">Экспорт JSON</button><button id="exportMarkdown">Экспорт Markdown</button></div><button id="createJob">Создать задание для первого брифа</button>';
+  ).join('')+'</select></label></div></div><h3>Правила</h3><div id="rules"></div><button id="addRule">Добавить правило</button><h3>Брифы</h3><div id="briefs"></div><div class="row"><button id="save" class="primary">Сохранить черновик</button><button id="approve">Утвердить редакцию</button><button id="exportJson">Экспорт JSON</button><button id="exportMarkdown">Экспорт Markdown</button></div><label>Операция <select id="executionOperation"><option value="generation">Генерация</option><option value="analysis">Анализ референсов</option><option value="edit">Правка исходника</option></select></label><label>Исходник для правки · ID<input id="executionSourceId"></label><label><input id="confirmTransfer" type="checkbox"> Подтверждаю отправку изображений выбранному получателю</label><label>Исполнение <select id="executionMode"><option value="agent">Внешний агент</option><option value="openai">OpenAI Responses API</option></select></label><button id="createJob">Создать задание</button>';
   $('rules').innerHTML=passport.rules.map(
     /** Строит редактируемое правило вместе с основаниями. */
     (rule,index)=>ruleEditor(rule,index,record.analysis),
@@ -136,7 +136,7 @@ function renderEditor(record,detail) {
   );
   $('briefs').innerHTML=passport.briefs.map(
     /** Отображает краткие требования каждого брифа. */
-    brief=>'<div class="evidence"><strong>'+escapeHtml(brief.id)+'</strong> · '+escapeHtml(brief.category)+' · '+escapeHtml(brief.subject)+'<br>'+brief.profile.width+' × '+brief.profile.height+' · '+escapeHtml(brief.profile.format)+'</div>',
+    brief=>'<div class="evidence"><strong>'+escapeHtml(brief.id)+'</strong> · '+escapeHtml(brief.category)+' · '+escapeHtml(brief.subject)+'<br>'+brief.profile.width+' × '+brief.profile.height+' · '+escapeHtml(brief.profile.format)+'<br><label><input type="checkbox" data-source-edit-brief="'+escapeHtml(brief.id)+'" '+(brief.sourceEditAllowed?'checked':'')+'> Разрешить передачу зарегистрированного исходника для правки</label></div>',
   ).join('')||'<p class="unknown">Брифы не заданы.</p>';
   if(record.analysis?.observations) {
     /** Категории, упомянутые в брифах паспорта. */
@@ -173,8 +173,8 @@ function renderEditor(record,detail) {
     /** Экспортирует читаемый Markdown открытой редакции. */
     ()=>downloadExport('md',record.revision);
   $('createJob').onclick=
-    /** Создаёт задание по первому брифу редакции. */
-    ()=>createJob(record.revision,passport.briefs[0]?.id);
+    /** Создаёт задание по первому брифу и выбранному каналу. */
+    ()=>createJob(record.revision,passport.briefs[0]?.id,$('executionMode').value,$('executionOperation').value);
   $('compareRevision').onchange=
     /** Показывает разницу выбранной и открытой редакций. */
     ()=>compareRevision(Number($('compareRevision').value),record.revision);
@@ -186,9 +186,25 @@ function renderEditor(record,detail) {
     item=>'<div class="evidence"><strong>'+escapeHtml(item.status)+'</strong> · '+escapeHtml(item.feature||'наблюдение')+': '+escapeHtml(item.value||item.text)+'<br>Референсы: '+escapeHtml((item.referenceIds||[]).join(', '))+' · метод: '+escapeHtml(item.method||'не указан')+(item.conflictIds?.length?'<br><span class="error">Конфликтует с: '+escapeHtml(item.conflictIds.join(', '))+'</span>':'')+'</div>',
   ).join(''):'';
   /** Список неизменяемых заданий из истории стиля. */
-  const jobsPanel='<h3>История заданий</h3>'+(detail.jobs.length?detail.jobs.map(
+  const jobsPanel='<h3>История заданий и попыток</h3>'+(detail.jobs.length?detail.jobs.map(
     /** Формирует раскрываемый снимок сохранённого задания. */
-    job=>'<details class="evidence"><summary>Задание · редакция '+job.revision+' · '+escapeHtml(job.createdAt)+'</summary><pre>'+escapeHtml(job.content)+'</pre></details>',
+    function renderJob(job) {
+      /** Попытки, относящиеся к текущему заданию. */
+      const attempts=(detail.executionAttempts||[]).filter(function matchAttempt(attempt){return attempt.jobId===job.id;});
+      /** HTML-сводка статусов попыток. */
+      const attemptsHtml=attempts.map(function renderAttempt(attempt){
+        /** Графические ассеты, принятые для этой попытки. */
+        const assets=(attempt.result&&attempt.result.assets)||[];
+        /** HTML-представление PNG результатов. */
+        const assetHtml=assets.map(function renderAsset(asset){return '<img alt="Результат попытки" width="180" src="/api/executions/'+escapeHtml(attempt.attemptId)+'/assets/'+escapeHtml(asset.filename)+'">';}).join('');
+        /** Текстовые наблюдения анализа или описание результата. */
+        const textHtml=attempt.result&&attempt.result.text?'<pre>'+escapeHtml(attempt.result.text)+'</pre>':'';
+        /** Доступное действие для текущего статуса. */
+        const action=attempt.status==='queued'?'<button data-cancel-attempt="'+escapeHtml(attempt.attemptId)+'">Отменить</button>':attempt.status==='needs-reconciliation'?'<button data-reconcile-attempt="'+escapeHtml(attempt.attemptId)+'">Сверить OpenAI</button>':'';
+        return '<p>Попытка '+escapeHtml(attempt.attemptId)+' · '+escapeHtml(attempt.status)+' · '+escapeHtml(attempt.mode)+(attempt.providerResponseId?' · OpenAI '+escapeHtml(attempt.providerResponseId):'')+(attempt.errorMessage?' · '+escapeHtml(attempt.errorMessage):'')+'</p>'+textHtml+assetHtml+action;
+      }).join('');
+      return '<details class="evidence"><summary>Задание · редакция '+job.revision+' · '+escapeHtml(job.createdAt)+'</summary><pre>'+escapeHtml(job.content)+'</pre>'+(attemptsHtml||'<p class="muted">Попыток пока нет.</p>')+'</details>';
+    },
   ).join(''):'<p class="muted">Заданий пока нет.</p>');
   /** Список конфликтов с тремя сохранёнными состояниями. */
   const conflictPanel='<h3>Конфликтующие черновики</h3>'+(detail.conflicts.length?detail.conflicts.map(
@@ -196,6 +212,14 @@ function renderEditor(record,detail) {
     conflict=>'<div class="conflict"><strong>Конфликт от редакции '+conflict.baseRevision+'</strong><div class="row"><details><summary>База</summary><pre>'+escapeHtml(JSON.stringify(conflict.base,null,2))+'</pre></details><details><summary>Сохранено в первом окне</summary><pre>'+escapeHtml(JSON.stringify(conflict.current,null,2))+'</pre></details><details><summary>Ввод второго окна</summary><pre>'+escapeHtml(JSON.stringify(conflict.proposed,null,2))+'</pre></details></div><button data-conflict="'+conflict.id+'">Открыть предложенную правку</button><button data-resolve="'+conflict.id+'">Сохранить объединённую форму как новую редакцию</button></div>',
   ).join(''):'<p class="muted">Конфликтов нет.</p>');
   $('details').innerHTML=observationPanel+jobsPanel+conflictPanel;
+  document.querySelectorAll('[data-cancel-attempt]').forEach(function connectAttemptCancel(button) {
+    /** Выполняет отмену ожидающей попытки из истории. */
+    button.onclick=async function cancelAttempt() {try{await api('/api/executions/'+button.getAttribute('data-cancel-attempt')+'/cancel',{method:'POST',body:'{}'});await openStyle(active,record.revision);}catch(error){message(error.message,true);}};
+  });
+  document.querySelectorAll('[data-reconcile-attempt]').forEach(function connectAttemptReconciliation(button) {
+    /** Сверяет внешний вызов без повторной отправки запроса. */
+    button.onclick=async function reconcileAttempt() {try{await api('/api/executions/'+button.getAttribute('data-reconcile-attempt')+'/reconcile',{method:'POST',body:'{}'});await openStyle(active,record.revision);}catch(error){message(error.message,true);}};
+  });
   document.querySelectorAll('[data-conflict]').forEach(
     /** Подключает открытие конфликтующего варианта. */
     button=>button.onclick=
@@ -256,6 +280,12 @@ async function saveEditor() {
     /** Собирает поля каждой формы правила в паспорт. */
     node=>({id:node.querySelector('[data-rule-id]').value.trim(),scope:node.querySelector('[data-rule-scope]').value,text:node.querySelector('[data-rule-text]').value.trim()}),
   );
+  /** Сохраняет отдельное разрешение брифа на передачу исходника. */
+  passport.briefs=passport.briefs.map(function storeSourceEditPermission(brief){
+    /** Checkbox разрешения, найденный по ID брифа. */
+    const control=document.querySelector('[data-source-edit-brief="'+CSS.escape(brief.id)+'"]');
+    return {...brief,sourceEditAllowed:Boolean(control&&control.checked)};
+  });
   /** Результат сохранения или детектор конкурентного изменения. */
   const result=await api('/api/styles/'+encodeURIComponent(active),{method:'PUT',body:JSON.stringify({baseRevision,baseVersion,passport,basePassport})});
   if(result.kind==='conflict') { message('Обнаружен конфликт. Введённая правка сохранена как отдельный черновик; выберите сохранённое или объединённое значение ниже.',true); await openStyle(active); return; }
@@ -280,11 +310,11 @@ async function downloadExport(format,revision) {
 }
 
 /** Создаёт задание из утверждённой редакции и выбранного брифа. */
-async function createJob(revision,briefId) {
+async function createJob(revision,briefId,mode,operation) {
   if(!briefId){message('Добавьте бриф перед созданием задания.',true);return;}
   /** Сохранённый снимок задания с точной редакцией и хэшем. */
-  const result=await api('/api/styles/'+encodeURIComponent(active)+'/jobs',{method:'POST',body:JSON.stringify({revision,briefId})});
-  message('Задание сохранено. SHA-256: '+result.job.sha256); await openStyle(active,revision);
+  const result=await api('/api/styles/'+encodeURIComponent(active)+'/jobs',{method:'POST',body:JSON.stringify({revision,briefId,mode,operation,sourceId:$('executionSourceId').value,recipient:$('recipient').value,confirmTransfer:$('confirmTransfer').checked})});
+  message('Задание сохранено. Попытка '+result.attempt.attemptId+' · '+result.attempt.status); await openStyle(active,revision);
 }
 
 /** Сравнивает два сохранённых снимка по ID и тексту правил. */
