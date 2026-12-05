@@ -1,0 +1,34 @@
+{
+  "schemaVersion": "0.1-draft",
+  "styleId": "matte-enamel",
+  "revision": 1,
+  "brief": {
+    "id": "bay",
+    "category": "environment",
+    "subject": "Бухта на закате",
+    "profile": {
+      "format": "PNG",
+      "width": 1600,
+      "height": 900,
+      "background": "opaque"
+    }
+  },
+  "rules": [
+    {
+      "id": "G1",
+      "scope": "all",
+      "text": "Основной мягкий блик слева сверху, тень холодная справа снизу."
+    },
+    {
+      "id": "G2",
+      "scope": "all",
+      "text": "Используй матовую эмаль, две ступени тона и тёплую светлую кромку."
+    },
+    {
+      "id": "B1",
+      "scope": "environment",
+      "text": "Понизь контраст в центральной половине холста по ширине, чтобы сохранить место под игровое поле."
+    }
+  ],
+  "sha256": "ff9d3c2b15cd078bfe32906b047a93d37b4fb0f40600219fe4a0780621d69abf"
+}

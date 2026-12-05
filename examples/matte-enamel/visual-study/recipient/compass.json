@@ -1,0 +1,40 @@
+{
+  "schemaVersion": "0.1-draft",
+  "styleId": "coastal-enamel-study",
+  "revision": 1,
+  "brief": {
+    "id": "compass",
+    "category": "symbol",
+    "subject": "Латунный компас с крупной различимой стрелкой",
+    "profile": {
+      "format": "SVG",
+      "width": 256,
+      "height": 256,
+      "background": "transparent"
+    },
+    "acceptance": "Стрелка различима при размере 64 × 64."
+  },
+  "rules": [
+    {
+      "id": "G1",
+      "scope": "all",
+      "text": "На выпуклой поверхности основной блик расположен сверху слева."
+    },
+    {
+      "id": "G2",
+      "scope": "all",
+      "text": "Используй простые формы, тёплую охристую заливку и светлую обводку деталей."
+    },
+    {
+      "id": "G3",
+      "scope": "all",
+      "text": "На нижнем правом краю покажи холодный фиолетовый тон тени."
+    },
+    {
+      "id": "S1",
+      "scope": "symbol",
+      "text": "В ячейке 64 × 64 должна читаться крупная стрелка компаса."
+    }
+  ],
+  "sha256": "ca4aa1f25361c6cc68810bb5420d10fa1a3c4ebe2ff6e910d254a9d5e2ac0d16"
+}

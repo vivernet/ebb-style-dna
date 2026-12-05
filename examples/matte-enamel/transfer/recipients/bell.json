@@ -1,0 +1,35 @@
+{
+  "schemaVersion": "0.1-draft",
+  "styleId": "matte-enamel",
+  "revision": 1,
+  "brief": {
+    "id": "bell",
+    "category": "symbol",
+    "subject": "Маячный колокол с хорошо видимым языком под раструбом",
+    "profile": {
+      "format": "PNG",
+      "width": 512,
+      "height": 512,
+      "background": "transparent"
+    },
+    "acceptance": "Язык колокола различим в ячейке 64 × 64."
+  },
+  "rules": [
+    {
+      "id": "G1",
+      "scope": "all",
+      "text": "Основной мягкий блик слева сверху, тень холодная справа снизу."
+    },
+    {
+      "id": "G2",
+      "scope": "all",
+      "text": "Используй матовую эмаль, две ступени тона и тёплую светлую кромку."
+    },
+    {
+      "id": "S1",
+      "scope": "symbol",
+      "text": "Сохрани читаемость ключевой детали в ячейке 64 × 64."
+    }
+  ],
+  "sha256": "e44fbcffe1d8f80d0dd9bb2a3b40cadda4dccc9c41d74b5229213be8c6fdd1fd"
+}
