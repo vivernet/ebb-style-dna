@@ -8,6 +8,8 @@ import { EditorStore, type EditorRevision, type SaveRevisionResult } from "./edi
 import { editorPage } from "./editor-page.js";
 import { describePassport } from "./operations.js";
 import { stylePassportSchema, type StylePassport } from "./style.js";
+import { createExecutionManifest, enqueueExecution, importExecutionResponse, recoverInterruptedExecutions, type ExecutionManifest } from "./execution.js";
+import { runOpenAiAttempt, reconcileOpenAiAttempt } from "./openai-adapter.js";
 
 /** Параметры локального браузерного сервиса. */
 export interface EditorServerOptions {
@@ -75,7 +77,86 @@ interface CreateJobRequest {
   revision?: number;
   /** ID брифа в выбранном паспорте. */
   briefId?: string;
+  /** Канал выполнения после создания задания. */
+  mode?: "agent" | "openai";
+  /** Тип операции над источниками. */
+  operation?: "analysis" | "generation" | "edit";
+  /** ID локального исходника для правки. */
+  sourceId?: string;
+  /** Получатель, которому пользователь разрешает передачу. */
+  recipient?: string;
+  /** Явное подтверждение передачи выбранных изображений. */
+  confirmTransfer?: boolean;
 }
+
+/** Запрос на добавление манифеста в очередь исполнения. */
+interface CreateExecutionRequest {
+  /** Проверяемый манифест попытки. */
+  manifest?: unknown;
+  /** Канал выполнения. */
+  mode?: "agent" | "openai";
+  /** Получатель, явно подтверждённый пользователем. */
+  confirmedRecipient?: string;
+}
+
+/** Запрос на сохранение ошибки внешнего агента. */
+interface FailExecutionRequest {
+  /** Безопасная диагностическая формулировка без секретов. */
+  errorMessage?: string;
+}
+
+/** Сохранённый файл результата, доступный через защищённый локальный маршрут. */
+interface StoredResultAsset {
+  /** Безопасное имя локального PNG. */
+  filename?: string;
+  /** Абсолютный путь файла в каталоге данных. */
+  path?: string;
+  /** SHA-256 исходных байтов. */
+  sha256?: string;
+  /** Фактическая ширина в пикселях. */
+  width?: number;
+  /** Фактическая высота в пикселях. */
+  height?: number;
+  /** Наличие альфа-канала. */
+  hasAlpha?: boolean;
+}
+
+/** Файлы, связанные с принятым ответом. */
+interface StoredExecutionResult {
+  /** Графические ассеты исполнителя. */
+  assets?: StoredResultAsset[];
+}
+
+/** Источник каталога после явного выбора для новой попытки. */
+interface ExecutionSourceInput {
+  /** Стабильный ID референса. */
+  id: string;
+  /** Проверенный MIME-тип. */
+  mimeType: "image/png" | "image/jpeg" | "image/webp";
+  /** Проверенные байты в base64. */
+  dataBase64: string;
+  /** SHA-256 исходных байтов. */
+  sha256: string;
+  /** Получатель, указанный пользователем. */
+  recipient: string;
+  /** Подтверждённое разрешение передачи. */
+  transferAllowed: true;
+}
+
+/** Подготавливает безопасную браузерную проекцию попытки без исходных байтов. */
+const sanitizeExecutionAttempt = (attempt: import("./editor-store.js").ExecutionAttempt): import("./editor-store.js").ExecutionAttempt => {
+  const manifest = attempt.manifest as ExecutionManifest;
+  const safeManifest = { ...manifest, inputs: manifest.inputs.map(function removeImageBytes(input) {
+    const { dataBase64: _data, ...safeInput } = input;
+    return safeInput;
+  }) };
+  const result = attempt.result as StoredExecutionResult | undefined;
+  const safeResult = result ? { ...result, assets: result.assets?.map(function removeLocalPath(asset) {
+    const { path: _path, ...safeAsset } = asset;
+    return safeAsset;
+  }) } : undefined;
+  return { ...attempt, manifest: safeManifest, ...(safeResult ? { result: safeResult } : {}) };
+};
 
 /** Форма разрешения конфликта редактирования. */
 interface ResolveConflictRequest {
@@ -167,6 +248,8 @@ interface BrowserCatalog {
 
 /** Максимальный размер JSON запроса от формы редактора. */
 const MAX_BODY_BYTES = 2 * 1024 * 1024;
+/** Предел локального запроса, который может содержать явно разрешённые изображения. */
+const MAX_EXECUTION_BODY_BYTES = 32 * 1024 * 1024;
 
 /** Возвращает JSON-ответ с явно указанным UTF-8 типом. */
 const sendJson = (response: ServerResponse, status: number, value: unknown): void => {
@@ -180,13 +263,13 @@ const redactLocalPaths = (message: string): string => message
   .replace(/(?:[A-Za-z]:\\|\/)[^\s'"]+/gu, "[локальный путь]");
 
 /** Читает ограниченное по размеру JSON тело запроса. */
-const readJsonBody = async (request: IncomingMessage): Promise<unknown> => {
+const readJsonBody = async (request: IncomingMessage, maxBytes = MAX_BODY_BYTES): Promise<unknown> => {
   const chunks: Buffer[] = [];
   let bytes = 0;
   for await (const chunk of request) {
     const data = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
     bytes += data.length;
-    if (bytes > MAX_BODY_BYTES) throw new Error("Тело запроса превышает 2 МБ");
+    if (bytes > maxBytes) throw new Error(`Тело запроса превышает ${Math.round(maxBytes / (1024 * 1024))} МБ`);
     chunks.push(data);
   }
   try {
@@ -288,6 +371,7 @@ export const startEditorServer = async (options: EditorServerOptions): Promise<E
   const dataDirectory = resolve(options.dataDirectory);
   await mkdir(dataDirectory, { recursive: true });
   const store = new EditorStore(dataDirectory);
+  await recoverInterruptedExecutions(store, dataDirectory);
   const token = randomBytes(24).toString("hex");
   const server: Server = createServer(
     /** Проверяет маршрут и выполняет локальную операцию интерфейса. */
@@ -303,6 +387,77 @@ export const startEditorServer = async (options: EditorServerOptions): Promise<E
       if (!isSameLocalOrigin(request, token, options.port)) {
         sendJson(response, 403, { error: "Локальная сессия истекла или запрос пришёл с другого источника" });
         return;
+      }
+      const executionMatch = url.pathname.match(/^\/api\/executions\/([^/]+)(?:\/(import|run|cancel|reconcile|start|fail))?$/u);
+      const assetMatch = url.pathname.match(/^\/api\/executions\/([^/]+)\/assets\/([\w.-]+\.png)$/u);
+      if (request.method === "GET" && assetMatch) {
+        const attempt = store.getExecutionAttempt(decodeURIComponent(assetMatch[1] ?? ""));
+        const filename = assetMatch[2] ?? "";
+        const result = attempt?.result as StoredExecutionResult | undefined;
+        const asset = result?.assets?.find(
+          /** Ищет только PNG, перечисленный в результате этой попытки. */
+          (item) => item.filename === filename && item.path,
+        );
+        if (!asset?.path) { sendJson(response, 404, { error: "PNG результата не найден" }); return; }
+        const bytes = await readFile(asset.path);
+        response.writeHead(200, { "content-type": "image/png", "cache-control": "no-store" });
+        response.end(bytes);
+        return;
+      }
+      if (request.method === "POST" && url.pathname === "/api/executions") {
+        const body = await readJsonBody(request, MAX_EXECUTION_BODY_BYTES) as CreateExecutionRequest;
+        if (!body.manifest || !["agent", "openai"].includes(String(body.mode))) throw new Error("Укажите манифест и способ исполнения agent или openai");
+        const attempt = await enqueueExecution(store, body.manifest, body.mode as "agent" | "openai", body.confirmedRecipient, process.cwd());
+        sendJson(response, 201, { attempt });
+        return;
+      }
+      if (executionMatch) {
+        const attemptId = decodeURIComponent(executionMatch[1] ?? "");
+        const action = executionMatch[2] ?? "";
+        if (request.method === "GET" && !action) {
+          const attempt = store.getExecutionAttempt(attemptId);
+          if (!attempt) { sendJson(response, 404, { error: "Попытка не найдена" }); return; }
+          sendJson(response, 200, { attempt });
+          return;
+        }
+        if (request.method === "POST" && action === "import") {
+          const result = await importExecutionResponse(store, dataDirectory, await readJsonBody(request, MAX_EXECUTION_BODY_BYTES));
+          sendJson(response, 200, { attempt: result });
+          return;
+        }
+        if (request.method === "POST" && action === "run") {
+          const attempt = store.getExecutionAttempt(attemptId);
+          if (!attempt || attempt.mode !== "openai") throw new Error("Попытка OpenAI не найдена");
+          const result = await runOpenAiAttempt(store, dataDirectory, attempt);
+          sendJson(response, 200, { attempt: result });
+          return;
+        }
+        if (request.method === "POST" && action === "reconcile") {
+          const attempt = store.getExecutionAttempt(attemptId);
+          if (!attempt || attempt.mode !== "openai") throw new Error("Попытка OpenAI не найдена");
+          const result = await reconcileOpenAiAttempt(store, dataDirectory, attempt);
+          sendJson(response, 200, { attempt: result });
+          return;
+        }
+        if (request.method === "POST" && action === "start") {
+          const attempt = store.getExecutionAttempt(attemptId);
+          if (!attempt || attempt.mode !== "agent" || !store.claimAgentAttempt(attemptId)) throw new Error("Внешняя попытка уже запущена или закрыта");
+          sendJson(response, 200, { attempt: store.getExecutionAttempt(attemptId) });
+          return;
+        }
+        if (request.method === "POST" && action === "fail") {
+          const body = await readJsonBody(request) as FailExecutionRequest;
+          if (!body.errorMessage || !store.failExecutionAttempt(attemptId, body.errorMessage)) throw new Error("Нельзя завершить попытку с этой ошибкой");
+          sendJson(response, 200, { attempt: store.getExecutionAttempt(attemptId) });
+          return;
+        }
+        if (request.method === "POST" && action === "cancel") {
+          const attempt = store.getExecutionAttempt(attemptId);
+          if (!attempt) { sendJson(response, 404, { error: "Попытка не найдена" }); return; }
+          if (!store.cancelQueuedExecutionAttempt(attemptId)) throw new Error("Отменить можно только ожидающую попытку");
+          sendJson(response, 200, { attempt: store.getExecutionAttempt(attemptId) });
+          return;
+        }
       }
       if (request.method === "GET" && url.pathname === "/api/library") {
         const catalog = await readReferenceCatalog(process.cwd());
@@ -431,6 +586,13 @@ export const startEditorServer = async (options: EditorServerOptions): Promise<E
               (revision) => sanitizeRevision(revision),
             ),
             jobs: store.listJobs(styleId),
+            executionAttempts: store.listJobs(styleId).flatMap(
+              /** Собирает историю попыток для заданий открытого стиля. */
+              (job) => store.listExecutionAttempts(job.id),
+            ).map(
+              /** Убирает байты референсов и системные пути из браузерного ответа. */
+              (attempt) => sanitizeExecutionAttempt(attempt),
+            ),
             conflicts: store.listConflicts(styleId),
           });
           return;
@@ -451,11 +613,69 @@ export const startEditorServer = async (options: EditorServerOptions): Promise<E
         if (request.method === "POST" && action === "jobs") {
           const body = await readJsonBody(request) as CreateJobRequest;
           if (!Number.isInteger(body.revision) || !body.briefId) throw new Error("Укажите утверждённую редакцию и бриф");
+          const revision = store.getRevision(styleId, body.revision as number);
+          const brief = revision?.passport.briefs.find(
+            /** Находит бриф, сохранённый в утверждённой редакции. */
+            (item) => item.id === body.briefId,
+          );
+          if (!revision || !brief) throw new Error("Утверждённая редакция или бриф не найдены");
+          if (brief.profile.format !== "PNG") throw new Error("Прямое графическое исполнение plan-4 сейчас принимает только PNG профиль");
+          const operation = body.operation ?? "generation";
+          let inputs: ExecutionSourceInput[] = [];
+          if (operation !== "generation") {
+            if (body.confirmTransfer !== true || !body.recipient?.trim()) throw new Error("Подтвердите получателя перед передачей исходных изображений");
+            const catalog = await readReferenceCatalog(process.cwd());
+            if (catalog.styleId !== styleId) throw new Error("Каталог исходников не относится к выбранному стилю");
+            const references = operation === "analysis"
+              ? catalog.references.filter(
+                /** Выбирает только референсы с разрешением на внешний анализ. */
+                (reference) => reference.externalAnalysisAllowed,
+              )
+              : catalog.references.filter(
+                /** Выбирает ровно тот зарегистрированный файл, который запросил пользователь. */
+                (reference) => reference.id === body.sourceId,
+              );
+            if (!references.length) throw new Error(operation === "analysis" ? "Нет референсов с разрешением на внешний анализ" : "Исходник не найден в каталоге");
+            if (operation === "edit" && brief.sourceEditAllowed !== true) throw new Error("Бриф не разрешает передачу исходника для правки");
+            inputs = await Promise.all(references.map(async function createSourceInput(reference) {
+              return {
+              id: reference.id,
+              mimeType: reference.mimeType as "image/png" | "image/jpeg" | "image/webp",
+              dataBase64: (await readFile(reference.sourcePath)).toString("base64"),
+              sha256: reference.sha256,
+              recipient: body.recipient as string,
+              transferAllowed: true as const,
+              };
+            }));
+          }
           const job = store.createJob(styleId, body.revision as number, body.briefId);
+          const prompt = operation === "analysis"
+            ? `Проанализируй только стиль и визуальные закономерности переданных референсов. Верни наблюдения с кратким текстом и ссылками на ID входов.\n\n${job.content}`
+            : operation === "edit"
+              ? `Правь только зарегистрированный исходник по применимым правилам и требованиям брифа. Сохрани узнаваемость исходного объекта.\n\n${job.content}`
+              : job.content;
+          const manifest = createExecutionManifest({
+            jobId: job.id,
+            styleId,
+            revision: revision.revision,
+            passportVersion: revision.version,
+            operation,
+            briefId: brief.id,
+            prompt,
+            inputs,
+            expected: { format: "image/png", width: brief.profile.width, height: brief.profile.height, alpha: brief.profile.background === "transparent" },
+          });
+          const attempt = await enqueueExecution(store, manifest, body.mode === "openai" ? "openai" : "agent", body.recipient, process.cwd());
           const exportDirectory = resolve(dataDirectory, "exports");
           await mkdir(exportDirectory, { recursive: true });
-          await writeFile(resolve(exportDirectory, `${job.id}.json`), job.content, "utf8");
-          sendJson(response, 201, { job });
+          await writeFile(resolve(exportDirectory, `${job.id}.json`), `${JSON.stringify(manifest, null, 2)}\n`, "utf8");
+          if (attempt.mode === "openai") {
+            void runOpenAiAttempt(store, dataDirectory, attempt).catch(
+              /** Ошибка сохранена в попытке и показывается через очередь. */
+              () => undefined,
+            );
+          }
+          sendJson(response, 201, { job, attempt, manifest });
           return;
         }
         const resolveMatch = action.match(/^conflicts\/([^/]+)\/resolve$/u);

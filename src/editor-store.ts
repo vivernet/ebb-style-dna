@@ -87,6 +87,32 @@ interface SqliteColumnInfo {
   name: string;
 }
 
+/** Изменяемые диагностические поля состояния попытки. */
+interface ExecutionAttemptDetails {
+  /** Идентификатор ответа провайдера после отправки. */
+  providerResponseId?: string;
+  /** Безопасная ошибка без учётных данных. */
+  errorMessage?: string;
+}
+
+/** Сохранённая PNG-ссылка в данных результата. */
+interface AcceptedExecutionAsset {
+  /** Путь файла внутри каталога данных. */
+  path?: unknown;
+}
+
+/** Сохранённый результат попытки для поиска принятых файлов. */
+interface AcceptedExecutionResult {
+  /** PNG-файлы результата. */
+  assets?: AcceptedExecutionAsset[];
+}
+
+/** Запись JSON результата, выбранная из базы. */
+interface ExecutionResultRow {
+  /** JSON принятых метаданных или null. */
+  result_json: string | null;
+}
+
 /** Конфликтующий черновик, готовый для показа в интерфейсе. */
 export interface EditorConflict {
   /** Стабильный ID конфликтующей формы. */
@@ -164,6 +190,21 @@ export class EditorStore {
         sha256 TEXT NOT NULL,
         created_at TEXT NOT NULL,
         FOREIGN KEY(style_id, revision) REFERENCES revisions(style_id, revision)
+      );
+      CREATE TABLE IF NOT EXISTS execution_attempts (
+        attempt_id TEXT PRIMARY KEY,
+        job_id TEXT NOT NULL REFERENCES jobs(id),
+        status TEXT NOT NULL CHECK(status IN ('queued','running','succeeded','failed','cancelled','needs-reconciliation')),
+        mode TEXT NOT NULL CHECK(mode IN ('agent','openai')),
+        manifest_json TEXT NOT NULL,
+        request_sha256 TEXT NOT NULL,
+        provider_response_id TEXT,
+        response_sha256 TEXT,
+        result_json TEXT,
+        error_message TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        UNIQUE(job_id, attempt_id)
       );
       CREATE TABLE IF NOT EXISTS conflict_drafts (
         id TEXT PRIMARY KEY,
@@ -424,6 +465,162 @@ export class EditorStore {
     return job;
   }
 
+  /** Возвращает неизменяемый handoff пакет по ID задания. */
+  public getJob(jobId: string): EditorJob | null {
+    const row = this.database.prepare(`
+      SELECT id, style_id, revision, brief_id, content, sha256, created_at
+      FROM jobs WHERE id = ?
+    `).get(jobId) as Record<string, string | number> | undefined;
+    return row ? {
+      id: String(row.id), styleId: String(row.style_id), revision: Number(row.revision), briefId: String(row.brief_id),
+      content: String(row.content), sha256: String(row.sha256), createdAt: String(row.created_at),
+    } : null;
+  }
+
+  /**
+   * Создаёт новую сохраняемую попытку исполнения.
+   * @param attemptId Уникальный идентификатор попытки.
+   * @param jobId Существующее задание из утверждённой редакции.
+   * @param mode Способ исполнения: внешний агент или OpenAI.
+   * @param manifest Проверенный переносимый манифест.
+   * @param requestSha256 Контрольная сумма точного запроса.
+   * @throws Ошибка SQLite при дублировании попытки или неизвестном задании.
+   */
+  public createExecutionAttempt(
+    attemptId: string,
+    jobId: string,
+    mode: "agent" | "openai",
+    manifest: unknown,
+    requestSha256: string,
+  ): void {
+    const now = new Date().toISOString();
+    this.database.prepare(`
+      INSERT INTO execution_attempts(attempt_id,job_id,status,mode,manifest_json,request_sha256,created_at,updated_at)
+      VALUES(?,?,'queued',?,?,?,?,?)
+    `).run(attemptId, jobId, mode, JSON.stringify(manifest), requestSha256, now, now);
+  }
+
+  /** Возвращает попытку и результат либо null, если ID неизвестен. */
+  public getExecutionAttempt(attemptId: string): ExecutionAttempt | null {
+    const row = this.database.prepare("SELECT * FROM execution_attempts WHERE attempt_id = ?").get(attemptId) as Record<string, unknown> | undefined;
+    return row ? this.executionAttemptFromRow(row) : null;
+  }
+
+  /** Возвращает все попытки задания в хронологическом порядке. */
+  public listExecutionAttempts(jobId: string): ExecutionAttempt[] {
+    const rows = this.database.prepare("SELECT * FROM execution_attempts WHERE job_id = ? ORDER BY created_at").all(jobId) as Array<Record<string, unknown>>;
+    return rows.map(
+      /** Преобразует сохранённую попытку для сервисного слоя. */
+      (row) => this.executionAttemptFromRow(row),
+    );
+  }
+
+  /** Возвращает попытки, которые остались незавершёнными при остановке процесса. */
+  public listInterruptedExecutionAttempts(): ExecutionAttempt[] {
+    const rows = this.database.prepare("SELECT * FROM execution_attempts WHERE status = 'running'").all() as Array<Record<string, unknown>>;
+    return rows.map(
+      /** Преобразует остановленную попытку для безопасного восстановления. */
+      (row) => this.executionAttemptFromRow(row),
+    );
+  }
+
+  /** Меняет состояние попытки и при необходимости сохраняет внешний ID или ошибку. */
+  public updateExecutionAttempt(
+    attemptId: string,
+    status: ExecutionStatus,
+    details: ExecutionAttemptDetails = {},
+  ): void {
+    this.database.prepare(`
+      UPDATE execution_attempts SET status = ?, provider_response_id = COALESCE(?, provider_response_id),
+      error_message = ?, updated_at = ? WHERE attempt_id = ?
+    `).run(status, details.providerResponseId ?? null, details.errorMessage ?? null, new Date().toISOString(), attemptId);
+  }
+
+  /** Атомарно переводит ожидающую OpenAI попытку в running ровно один раз. */
+  public claimOpenAiAttempt(attemptId: string): boolean {
+    const changed = this.database.prepare(`
+      UPDATE execution_attempts SET status='running', error_message=NULL, updated_at=?
+      WHERE attempt_id=? AND mode='openai' AND status='queued'
+    `).run(new Date().toISOString(), attemptId);
+    return changed.changes === 1;
+  }
+
+  /** Атомарно переводит внешнюю попытку из queued в running только один раз. */
+  public claimAgentAttempt(attemptId: string): boolean {
+    const changed = this.database.prepare(`
+      UPDATE execution_attempts SET status='running', error_message=NULL, updated_at=?
+      WHERE attempt_id=? AND mode='agent' AND status='queued'
+    `).run(new Date().toISOString(), attemptId);
+    return changed.changes === 1;
+  }
+
+  /** Атомарно отменяет попытку, только если она всё ещё ожидает запуска. */
+  public cancelQueuedExecutionAttempt(attemptId: string): boolean {
+    const changed = this.database.prepare(`
+      UPDATE execution_attempts SET status='cancelled', error_message=NULL, updated_at=?
+      WHERE attempt_id=? AND status='queued'
+    `).run(new Date().toISOString(), attemptId);
+    return changed.changes === 1;
+  }
+
+  /** Возвращает пути PNG, на которые ссылаются принятые результаты. */
+  public listAcceptedExecutionAssetPaths(): Set<string> {
+    const rows = this.database.prepare("SELECT result_json FROM execution_attempts WHERE status='succeeded'").all() as unknown as ExecutionResultRow[];
+    const paths = new Set<string>();
+    for (const row of rows) {
+      if (!row.result_json) continue;
+      try {
+        const result = JSON.parse(row.result_json) as AcceptedExecutionResult;
+        for (const asset of result.assets ?? []) if (typeof asset.path === "string") paths.add(asset.path);
+      } catch { /* Повреждённая запись не должна мешать запуску; такая запись сверяется отдельно. */ }
+    }
+    return paths;
+  }
+
+  /** Сохраняет безопасный отказ внешнего агента только для незавершённой попытки. */
+  public failExecutionAttempt(attemptId: string, errorMessage: string): boolean {
+    const safeMessage = errorMessage.trim().slice(0, 2000).replace(/(?:sk|sess|rk)-[A-Za-z0-9_-]{8,}/gu, "[секрет скрыт]");
+    if (!safeMessage) return false;
+    const changed = this.database.prepare(`
+      UPDATE execution_attempts SET status='failed', error_message=?, updated_at=?
+      WHERE attempt_id=? AND status IN ('queued','running')
+    `).run(safeMessage, new Date().toISOString(), attemptId);
+    return changed.changes === 1;
+  }
+
+  /**
+   * Атомарно принимает один результат для попытки.
+   * @param attemptId Идентификатор попытки.
+   * @param responseSha256 Хэш канонических байтов конверта ответа.
+   * @param result Валидированный ответ или локальные метаданные ассетов.
+   * @returns Сохранённый результат; одинаковый импорт повторно возвращает его.
+   * @throws Ошибка при другом ответе для уже завершённой попытки.
+   */
+  public acceptExecutionResult(attemptId: string, responseSha256: string, result: unknown): ExecutionAttempt {
+    this.database.exec("BEGIN IMMEDIATE");
+    try {
+      const current = this.getExecutionAttempt(attemptId);
+      if (!current) throw new Error("Попытка не найдена");
+      if (current.status === "cancelled" || current.status === "failed") throw new Error(`Нельзя принять ответ для попытки со статусом ${current.status}`);
+      if (current.status === "succeeded") {
+        if (current.responseSha256 !== responseSha256) throw new Error("Для этой попытки уже принят другой ответ");
+        this.database.exec("COMMIT");
+        return current;
+      }
+      this.database.prepare(`UPDATE execution_attempts SET status='succeeded', response_sha256=?, result_json=?,
+        error_message=NULL, updated_at=? WHERE attempt_id=?`).run(
+        responseSha256, JSON.stringify(result), new Date().toISOString(), attemptId,
+      );
+      const accepted = this.getExecutionAttempt(attemptId);
+      if (!accepted) throw new Error("Не удалось прочитать сохранённый результат");
+      this.database.exec("COMMIT");
+      return accepted;
+    } catch (error) {
+      this.database.exec("ROLLBACK");
+      throw error;
+    }
+  }
+
   /** Возвращает все конфликтующие черновики для отображения в интерфейсе. */
   public listConflicts(styleId: string): EditorConflict[] {
     const rows = this.database.prepare(`
@@ -467,4 +664,49 @@ export class EditorStore {
       updatedAt: String(row.updated_at),
     };
   }
+
+  /** Преобразует строку SQLite в типизированную попытку исполнения. */
+  private executionAttemptFromRow(row: Record<string, unknown>): ExecutionAttempt {
+    return {
+      attemptId: String(row.attempt_id), jobId: String(row.job_id), status: row.status as ExecutionStatus,
+      mode: row.mode as "agent" | "openai", manifest: JSON.parse(String(row.manifest_json)) as unknown,
+      requestSha256: String(row.request_sha256),
+      ...(row.provider_response_id ? { providerResponseId: String(row.provider_response_id) } : {}),
+      ...(row.response_sha256 ? { responseSha256: String(row.response_sha256) } : {}),
+      ...(row.result_json ? { result: JSON.parse(String(row.result_json)) as unknown } : {}),
+      ...(row.error_message ? { errorMessage: String(row.error_message) } : {}),
+      createdAt: String(row.created_at), updatedAt: String(row.updated_at),
+    };
+  }
+}
+
+/** Состояния сохраняемой попытки исполнения. */
+export type ExecutionStatus = "queued" | "running" | "succeeded" | "failed" | "cancelled" | "needs-reconciliation";
+
+/** Сохранённая попытка модели или внешнего агента. */
+export interface ExecutionAttempt {
+  /** Стабильный идентификатор попытки. */
+  attemptId: string;
+  /** Идентификатор родительского задания. */
+  jobId: string;
+  /** Текущий статус выполнения. */
+  status: ExecutionStatus;
+  /** Канал выполнения. */
+  mode: "agent" | "openai";
+  /** Неизменяемый проверяемый пакет исполнения. */
+  manifest: unknown;
+  /** SHA-256 запроса, зафиксированный до отправки. */
+  requestSha256: string;
+  /** ID ответа у внешнего провайдера, если получен. */
+  providerResponseId?: string;
+  /** SHA-256 принятого ответа. */
+  responseSha256?: string;
+  /** Валидированный результат или метаданные локального ассета. */
+  result?: unknown;
+  /** Безопасная диагностическая ошибка без учётных данных. */
+  errorMessage?: string;
+  /** Время создания попытки. */
+  createdAt: string;
+  /** Время последнего изменения состояния. */
+  updatedAt: string;
 }
