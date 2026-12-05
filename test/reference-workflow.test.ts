@@ -1,7 +1,7 @@
-import { cp, mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { analyzeReferenceCatalog, createReferenceDraft } from "../src/reference-analysis.js";
@@ -54,7 +54,11 @@ describe("цикл анализа референсов plan-2", () => {
     expect(second.addedIds).toEqual([]);
     expect(second.duplicateIds.sort()).toEqual(first.addedIds.slice().sort());
     expect(second.referenceCount).toBe(3);
-    expect(catalog.references.every((reference) => reference.sourcePath.startsWith(sourceRoot))).toBe(true);
+    const canonicalSourceRoot = await realpath(sourceRoot);
+    expect(catalog.references.every((reference) => {
+      const sourceRelative = relative(canonicalSourceRoot, reference.sourcePath);
+      return sourceRelative !== ".." && !sourceRelative.startsWith(`..${sep}`) && !isAbsolute(sourceRelative);
+    })).toBe(true);
     expect(catalog.references.every((reference) => reference.width > 0 && reference.height > 0)).toBe(true);
     expect(catalog.references.every((reference) => reference.colors.length > 0)).toBe(true);
   });
