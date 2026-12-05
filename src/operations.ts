@@ -32,6 +32,15 @@ export function validateAnalysisRecord(input: unknown, passport: StylePassport):
     (rule) => rule.id,
   ));
   const errors: string[] = [];
+  const observationById = new Map<string, typeof parsed.data.observations[number]>();
+  for (const [index, observation] of parsed.data.observations.entries()) {
+    if (!observation.id) continue;
+    if (observationById.has(observation.id)) {
+      errors.push(`observations.${index}.id: повторяется ID наблюдения ${observation.id}`);
+    } else {
+      observationById.set(observation.id, observation);
+    }
+  }
   for (const [index, observation] of parsed.data.observations.entries()) {
     if (observation.ruleId && !ruleIds.has(observation.ruleId)) {
       errors.push(`observations.${index}.ruleId: неизвестное правило ${observation.ruleId}`);
@@ -39,6 +48,23 @@ export function validateAnalysisRecord(input: unknown, passport: StylePassport):
     for (const [referenceIndex, referenceId] of observation.referenceIds.entries()) {
       if (!referenceIds.has(referenceId)) {
         errors.push(`observations.${index}.referenceIds.${referenceIndex}: неизвестный референс ${referenceId}`);
+      }
+    }
+    for (const conflictId of observation.conflictIds ?? []) {
+      const conflictingObservation = observationById.get(conflictId);
+      if (!conflictingObservation) {
+        errors.push(`observations.${index}.conflictIds: неизвестное наблюдение ${conflictId}`);
+      } else if (!observation.id || !conflictingObservation.conflictIds?.includes(observation.id)) {
+        errors.push(`observations.${index}.conflictIds: ссылка ${conflictId} не является взаимной`);
+      } else if (observation.feature !== conflictingObservation.feature || observation.value === conflictingObservation.value) {
+        errors.push(`observations.${index}.conflictIds: связанная запись не имеет противоположного значения того же признака`);
+      }
+    }
+  }
+  for (const [approvalIndex, approval] of (parsed.data.transferApprovals ?? []).entries()) {
+    for (const [referenceIndex, referenceId] of approval.referenceIds.entries()) {
+      if (!referenceIds.has(referenceId)) {
+        errors.push(`transferApprovals.${approvalIndex}.referenceIds.${referenceIndex}: неизвестный референс ${referenceId}`);
       }
     }
   }

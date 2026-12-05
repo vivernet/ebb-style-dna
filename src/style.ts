@@ -99,6 +99,8 @@ export type StylePassport = z.infer<typeof stylePassportSchema>;
 
 /** Локальное основание анализа, которое не входит в экспорт паспорта. */
 export const analysisRecordSchema = z.object({
+  /** Версия расширенного контракта; отсутствие означает совместимую запись plan-1. */
+  analysisVersion: z.literal(1).optional(),
   /** Идентификатор анализируемого стиля. */
   styleId: z.string(),
   /** Референсы с происхождением и контрольными суммами. */
@@ -110,6 +112,31 @@ export const analysisRecordSchema = z.object({
       origin: z.string(),
       /** SHA-256 исходных байтов. */
       sha256: z.string().regex(/^[a-f0-9]{64}$/i),
+      /** Абсолютный путь к локальному файлу; поле никогда не попадает в экспорт паспорта. */
+      sourcePath: z.string().min(1).optional(),
+      /** Категория референса. */
+      category: ruleScopeSchema.exclude(["all"]).optional(),
+      /** Описанный владельцем предмет на изображении. */
+      subject: z.string().min(1).optional(),
+      /** MIME-тип декодированного файла. */
+      mimeType: z.string().min(1).optional(),
+      /** Ширина декодированного изображения в пикселях. */
+      width: z.number().int().positive().optional(),
+      /** Высота декодированного изображения в пикселях. */
+      height: z.number().int().positive().optional(),
+      /** Наличие ненулевой прозрачности в исходном изображении. */
+      hasAlpha: z.boolean().optional(),
+      /** Лицензионные условия или разрешение на использование. */
+      usageTerms: z.string().min(1).optional(),
+      /** Разрешает ли указанное условие внешнюю передачу для анализа. */
+      externalAnalysisAllowed: z.boolean().optional(),
+      /** Частые квантованные цвета видимых пикселей. */
+      colors: z.array(z.object({
+        /** Представительный HEX-цвет квантованной корзины. */
+        hex: z.string().regex(/^#[0-9a-f]{6}$/i),
+        /** Доля видимых пикселей в процентах. */
+        percentage: z.number().min(0).max(100),
+      })).optional(),
     }),
   ),
   /** Наблюдения автора и ссылки на подтверждающие примеры. */
@@ -123,11 +150,74 @@ export const analysisRecordSchema = z.object({
       status: z.enum(["hypothesis", "established", "not-established"]),
       /** Ссылки на основания среди референсов набора. */
       referenceIds: z.array(z.string()),
+      /** Идентификатор наблюдения для взаимных ссылок на конфликт. */
+      id: z.string().min(1).optional(),
+      /** Нормализуемый признак, например направление света. */
+      feature: z.string().min(1).optional(),
+      /** Наблюдаемое значение признака. */
+      value: z.string().min(1).optional(),
+      /** Область референса, в которой сделано наблюдение. */
+      region: z.string().min(1).optional(),
+      /** Метод, которым получено наблюдение. */
+      method: z.string().min(1).optional(),
+      /** Уверенность анализатора от 0 до 1. */
+      confidence: z.number().min(0).max(1).optional(),
+      /** ID наблюдений с противоположным значением того же признака. */
+      conflictIds: z.array(z.string()).optional(),
+      /** Область применимости правила, если вывод уже сопоставлен. */
+      scope: ruleScopeSchema.optional(),
     }),
   ),
   /** Новый объект, зарезервированный до начала анализа. */
   reservedSubject: z.string().min(1),
-});
+  /** Статус визуального анализа; `not-run` означает, что измерения доступны без вывода анализатора. */
+  analysisStatus: z.enum(["completed", "not-run"]).optional(),
+  /** Причина, по которой визуальная интерпретация не выполнялась. */
+  analysisNote: z.string().optional(),
+  /** Явные разрешения на внешнюю отправку конкретных референсов получателю. */
+  transferApprovals: z.array(z.object({
+    /** Идентификатор внешнего получателя. */
+    recipient: z.string().min(1),
+    /** ID изображений, отправленных этому получателю. */
+    referenceIds: z.array(z.string()),
+    /** Время явного подтверждения передачи в ISO 8601. */
+    confirmedAt: z.string().datetime(),
+  })).optional(),
+}).superRefine(
+  /** Проверяет полноту новых полей версии 1, оставляя старые записи plan-1 совместимыми. */
+  (record, context) => {
+    if (record.analysisVersion !== 1) return;
+    if (record.analysisStatus === undefined) {
+      context.addIssue({
+        code: "custom",
+        path: ["analysisStatus"],
+        message: "Обязательное поле версии локальной записи анализа",
+      });
+    }
+    for (const [index, reference] of record.references.entries()) {
+      for (const field of ["sourcePath", "category", "subject", "mimeType", "width", "height", "hasAlpha", "usageTerms", "externalAnalysisAllowed", "colors"] as const) {
+        if (reference[field] === undefined) {
+          context.addIssue({
+            code: "custom",
+            path: ["references", index, field],
+            message: "Обязательное поле версии локальной записи анализа",
+          });
+        }
+      }
+    }
+    for (const [index, observation] of record.observations.entries()) {
+      for (const field of ["id", "feature", "value", "region", "method", "confidence", "scope"] as const) {
+        if (observation[field] === undefined) {
+          context.addIssue({
+            code: "custom",
+            path: ["observations", index, field],
+            message: "Обязательное поле версии локальной записи анализа",
+          });
+        }
+      }
+    }
+  },
+);
 
 /** JSON Schema для единого контракта паспорта. */
 export const stylePassportJsonSchema = z.toJSONSchema(stylePassportSchema, {

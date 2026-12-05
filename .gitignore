@@ -12,6 +12,9 @@ coverage/
 !.env.example
 !.env.*.example
 
+# Локальные каталоги изображений и основания анализа
+.ebb-style-dna/
+
 # Служебные файлы ОС и резервные копии Blender
 .DS_Store
 Thumbs.db
