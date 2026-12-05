@@ -12,6 +12,7 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",
+    "editor": "node dist/cli.js serve",
     "schema": "tsx scripts/write-schema.ts",
     "check:types": "tsc --noEmit -p tsconfig.json",
     "check:jsdoc": "node scripts/check-jsdoc.mjs",

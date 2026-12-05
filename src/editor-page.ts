@@ -1,0 +1,411 @@
+/** Возвращает браузерный интерфейс редактора с одноразовым локальным токеном сессии. */
+export const editorPage = (token: string): string => `<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ebb Style DNA — локальный редактор</title>
+  <style>
+    :root{font:16px/1.5 system-ui,sans-serif;color:#20242a;background:#f4f3ef}*{box-sizing:border-box}body{margin:0}header{background:#20242a;color:white;padding:18px 24px}h1{font-size:1.2rem;margin:0}main{display:grid;grid-template-columns:minmax(230px,300px) 1fr;gap:20px;padding:20px;max-width:1440px;margin:auto}section,aside{background:white;border:1px solid #d8d8d2;border-radius:10px;padding:16px;margin-bottom:16px}button,input,select,textarea{font:inherit}button{border:1px solid #687077;border-radius:6px;padding:7px 12px;background:#fff;cursor:pointer;margin:3px}button.primary{background:#235a46;color:#fff;border-color:#235a46}button:disabled{opacity:.5;cursor:default}input,select,textarea{border:1px solid #aeb3b5;border-radius:5px;padding:7px;width:100%;margin:4px 0 10px}textarea{min-height:84px}label{display:block;font-weight:600;font-size:.9rem}.item{padding:10px;border-bottom:1px solid #e6e5e0;cursor:pointer}.item:hover,.item.selected{background:#edf4ef}.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.row>*{flex:1}.muted{color:#62686c;font-size:.9rem}.error{color:#a42626;white-space:pre-wrap}.rule{border:1px solid #deded8;padding:12px;border-radius:8px;margin:12px 0}.evidence{background:#f4f7f5;border-left:3px solid #60927d;padding:8px;margin:6px 0;font-size:.9rem}.unknown{color:#735f11}.badge{display:inline-block;padding:2px 7px;background:#ece9df;border-radius:10px;font-size:.78rem}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f4f3ef;padding:10px;border-radius:6px}.hide{display:none}.conflict{border-left:4px solid #be711e;padding-left:12px;margin:12px 0}@media(max-width:800px){main{grid-template-columns:1fr;padding:12px}}
+  </style>
+</head>
+<body>
+<header><h1>Ebb Style DNA · локальный редактор паспортов</h1></header>
+<main>
+  <nav>
+    <section><h2>Библиотека стилей</h2><div id="library"></div>
+      <h3>Новый паспорт</h3>
+      <label>ID стиля<input id="newStyleId" placeholder="my-style"></label>
+      <label>Название<input id="newTitle" placeholder="Мой стиль"></label>
+      <label>Категория<select id="newCategory"><option value="symbol">Символ</option><option value="character">Персонаж</option><option value="environment">Окружение</option><option value="ui">Интерфейс</option></select></label>
+      <button class="primary" id="createStyle">Создать пустой паспорт</button>
+    </section>
+    <section><h2>Импортированные изображения</h2><div id="catalogs" class="muted">Каталоги не найдены</div>
+      <label>Анализ<select id="analysisMode"><option value="local">Локальные измерения</option><option value="fixture">Синтетический анализатор plan-2</option><option value="http">Внешний анализатор HTTP</option></select></label>
+      <label>Получатель<input id="recipient" placeholder="идентификатор получателя"></label>
+      <button id="analyze" class="primary" disabled>Запустить анализ</button>
+    </section>
+  </nav>
+  <div>
+    <section id="welcome"><h2>Выберите стиль или создайте паспорт</h2><p class="muted">Редакции, основания анализа и задания хранятся в выбранном локальном каталоге данных.</p></section>
+    <section id="editor" class="hide"></section>
+    <section id="details" class="hide"></section>
+    <section id="message" class="hide"></section>
+  </div>
+</main>
+<script>
+/** Одноразовый токен, подтверждающий same-origin запросы интерфейса. */
+const token = ${JSON.stringify(token)};
+/** Данные стилей и доступных каталогов из локального сервиса. */
+let library = {styles:[],catalogs:[]};
+/** ID открытого стиля. */
+let active = null;
+/** Номер редакции, на основе которой открыт текущий ввод. */
+let baseRevision = null;
+/** Счётчик версии формы, на основе которой открыт текущий ввод. */
+let baseVersion = null;
+/** Неизменяемый снимок паспорта, который редактирует пользователь. */
+let basePassport = null;
+/** Текущие редакции, задания и конфликты открытого стиля. */
+let currentDetail = null;
+/** Возвращает DOM-элемент по ID интерфейса. @param {string} id Идентификатор элемента. @returns {HTMLElement} Найденный элемент. */
+const $ = (id) => document.getElementById(id);
+
+/** Выполняет защищённый same-origin запрос к локальному редактору. */
+async function api(path, options={}) {
+  /** Заголовки same-origin запроса и токен локальной сессии. */
+  const headers = {...(options.headers||{}), 'x-ebb-token':token};
+  if (options.body) headers['content-type']='application/json';
+  /** Ответ локального HTTP сервиса. */
+  const response = await fetch(path,{...options,headers});
+  /** Тип данных ответа для выбора JSON или текста. */
+  const type = response.headers.get('content-type')||'';
+  /** Декодированное тело ответа. */
+  const value = type.includes('application/json') ? await response.json() : await response.text();
+  if (!response.ok) throw new Error(value.error||value||'Ошибка запроса');
+  return value;
+}
+
+/** Показывает сообщение об ошибке или выполненном действии. */
+function message(text,error=false) {
+  /** Элемент уведомления для пользователя. */
+  const element=$('message'); element.classList.remove('hide');
+  element.className=error?'error':'muted'; element.textContent=text;
+}
+
+/** Загружает библиотеку и доступные каталоги plan-2. */
+async function refreshLibrary() {
+  library=await api('/api/library');
+  $('library').innerHTML=library.styles.map(
+    /** Формирует карточку паспорта с последней сохранённой редакцией. */
+    item=>'<div class="item" data-style="'+escapeHtml(item.styleId)+'"><strong>'+escapeHtml(item.title)+'</strong><br><span class="muted">'+escapeHtml(item.styleId)+' · редакция '+item.latest.revision+' · '+item.latest.status+'</span></div>',
+  ).join('')||'<p class="muted">Пока нет сохранённых стилей.</p>';
+  document.querySelectorAll('[data-style]').forEach(
+    /** Назначает действие открытия карточке выбранного стиля. */
+    node=>node.addEventListener('click',
+      /** Открывает редакцию выбранного стиля. */
+      ()=>openStyle(node.getAttribute('data-style')),
+    ),
+  );
+  $('catalogs').innerHTML=library.catalogs.map(
+    /** Формирует строку импортированного набора изображений. */
+    (catalog,index)=>'<div class="item"><label><input type="radio" name="catalog" value="'+escapeHtml(catalog.id)+'" '+(index===0?'checked':'')+'>'+escapeHtml(catalog.styleId)+' · '+catalog.count+' изображ.</label><span class="muted">'+escapeHtml(catalog.reservedSubject)+'</span></div>',
+  ).join('')||'Импортируйте набор через CLI plan-2.';
+  $('analyze').disabled=library.catalogs.length===0;
+}
+
+/** Экранирует текст перед выводом в разметку интерфейса. */
+function escapeHtml(value) { return String(value).replace(/[&<>"']/g,
+  /** Преобразует управляющие символы HTML в безопасные сущности. */
+  char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]),
+); }
+
+/** Открывает выбранную редакцию, задания и неразрешённые изменения. */
+async function openStyle(styleId,revision=null) {
+  active=styleId; currentDetail=await api('/api/styles/'+encodeURIComponent(styleId));
+  /** Запрошенный снимок редакции или самая новая редакция. */
+  const selected=revision ? currentDetail.revisions.find(
+    /** Выбирает запрошенную редакцию из истории стиля. */
+    item=>item.revision===revision,
+  ) : currentDetail.revisions[0];
+  if(!selected) throw new Error('Редакция не найдена');
+  baseRevision=selected.revision;
+  baseVersion=selected.version;
+  basePassport=structuredClone(selected.passport);
+  renderEditor(selected,currentDetail);
+}
+
+/** Строит форму редактирования и панель оснований рядом с правилами. */
+function renderEditor(record,detail) {
+  $('welcome').classList.add('hide'); $('editor').classList.remove('hide'); $('details').classList.remove('hide');
+  /** Проверенная модель паспорта открытой редакции. */
+  const passport=record.passport;
+  $('editor').innerHTML='<div class="row"><div><h2>'+escapeHtml(passport.styleId)+'</h2><span class="badge">Редакция '+record.revision+' · '+record.status+'</span></div><div><label>Редакция для сравнения<select id="compareRevision">'+detail.revisions.map(
+    /** Формирует пункт списка сохранённых редакций. */
+    item=>'<option value="'+item.revision+'">'+item.revision+' · '+item.status+'</option>',
+  ).join('')+'</select></label></div></div><h3>Правила</h3><div id="rules"></div><button id="addRule">Добавить правило</button><h3>Брифы</h3><div id="briefs"></div><div class="row"><button id="save" class="primary">Сохранить черновик</button><button id="approve">Утвердить редакцию</button><button id="exportJson">Экспорт JSON</button><button id="exportMarkdown">Экспорт Markdown</button></div><button id="createJob">Создать задание для первого брифа</button>';
+  $('rules').innerHTML=passport.rules.map(
+    /** Строит редактируемое правило вместе с основаниями. */
+    (rule,index)=>ruleEditor(rule,index,record.analysis),
+  ).join('')||'<p class="muted">Правил пока нет.</p>';
+  document.querySelectorAll('[data-remove]').forEach(
+    /** Назначает действие удаления строки правила. */
+    button=>button.onclick=
+      /** Удаляет только выбранную форму правила. */
+      ()=>button.closest('.rule').remove(),
+  );
+  $('briefs').innerHTML=passport.briefs.map(
+    /** Отображает краткие требования каждого брифа. */
+    brief=>'<div class="evidence"><strong>'+escapeHtml(brief.id)+'</strong> · '+escapeHtml(brief.category)+' · '+escapeHtml(brief.subject)+'<br>'+brief.profile.width+' × '+brief.profile.height+' · '+escapeHtml(brief.profile.format)+'</div>',
+  ).join('')||'<p class="unknown">Брифы не заданы.</p>';
+  if(record.analysis?.observations) {
+    /** Категории, упомянутые в брифах паспорта. */
+    const categories=[...new Set(passport.briefs.map(
+      /** Собирает категории всех брифов паспорта. */
+      brief=>brief.category,
+    ))];
+    /** Категории без поддерживающих наблюдений. */
+    const unknown=categories.filter(
+      /** Находит категории без визуальных наблюдений. */
+      category=>!record.analysis.observations.some(
+        /** Проверяет наличие хотя бы одного наблюдения категории. */
+        item=>item.scope===category,
+      ),
+    );
+    if(unknown.length)$('briefs').insertAdjacentHTML('beforeend',unknown.map(
+      /** Показывает неизвестное свойство категории рядом с брифом. */
+      category=>'<div class="unknown">'+escapeHtml(category)+': не установлено по данным анализа.</div>',
+    ).join(''));
+  }
+  $('addRule').onclick=
+    /** Добавляет строку правила в текущую форму. */
+    ()=>addRule();
+  $('save').onclick=
+    /** Сохраняет правки правил текущей редакции. */
+    ()=>saveEditor();
+  $('approve').onclick=
+    /** Утверждает открытую редакцию. */
+    ()=>approve();
+  $('exportJson').onclick=
+    /** Экспортирует JSON открытой редакции. */
+    ()=>downloadExport('json',record.revision);
+  $('exportMarkdown').onclick=
+    /** Экспортирует читаемый Markdown открытой редакции. */
+    ()=>downloadExport('md',record.revision);
+  $('createJob').onclick=
+    /** Создаёт задание по первому брифу редакции. */
+    ()=>createJob(record.revision,passport.briefs[0]?.id);
+  $('compareRevision').onchange=
+    /** Показывает разницу выбранной и открытой редакций. */
+    ()=>compareRevision(Number($('compareRevision').value),record.revision);
+  /** Все локальные наблюдения, в том числе не породившие правило. */
+  const observations=record.analysis?.observations||[];
+  /** Панель evidence для проверки черновика. */
+  const observationPanel=observations.length?'<h3>Наблюдения анализа</h3>'+observations.map(
+    /** Показывает наблюдение независимо от наличия соответствующего правила. */
+    item=>'<div class="evidence"><strong>'+escapeHtml(item.status)+'</strong> · '+escapeHtml(item.feature||'наблюдение')+': '+escapeHtml(item.value||item.text)+'<br>Референсы: '+escapeHtml((item.referenceIds||[]).join(', '))+' · метод: '+escapeHtml(item.method||'не указан')+(item.conflictIds?.length?'<br><span class="error">Конфликтует с: '+escapeHtml(item.conflictIds.join(', '))+'</span>':'')+'</div>',
+  ).join(''):'';
+  /** Список неизменяемых заданий из истории стиля. */
+  const jobsPanel='<h3>История заданий</h3>'+(detail.jobs.length?detail.jobs.map(
+    /** Формирует раскрываемый снимок сохранённого задания. */
+    job=>'<details class="evidence"><summary>Задание · редакция '+job.revision+' · '+escapeHtml(job.createdAt)+'</summary><pre>'+escapeHtml(job.content)+'</pre></details>',
+  ).join(''):'<p class="muted">Заданий пока нет.</p>');
+  /** Список конфликтов с тремя сохранёнными состояниями. */
+  const conflictPanel='<h3>Конфликтующие черновики</h3>'+(detail.conflicts.length?detail.conflicts.map(
+    /** Показывает базовую, сохранённую и предложенную версии рядом. */
+    conflict=>'<div class="conflict"><strong>Конфликт от редакции '+conflict.baseRevision+'</strong><div class="row"><details><summary>База</summary><pre>'+escapeHtml(JSON.stringify(conflict.base,null,2))+'</pre></details><details><summary>Сохранено в первом окне</summary><pre>'+escapeHtml(JSON.stringify(conflict.current,null,2))+'</pre></details><details><summary>Ввод второго окна</summary><pre>'+escapeHtml(JSON.stringify(conflict.proposed,null,2))+'</pre></details></div><button data-conflict="'+conflict.id+'">Открыть предложенную правку</button><button data-resolve="'+conflict.id+'">Сохранить объединённую форму как новую редакцию</button></div>',
+  ).join(''):'<p class="muted">Конфликтов нет.</p>');
+  $('details').innerHTML=observationPanel+jobsPanel+conflictPanel;
+  document.querySelectorAll('[data-conflict]').forEach(
+    /** Подключает открытие конфликтующего варианта. */
+    button=>button.onclick=
+      /** Загружает предложенную форму в редактор. */
+      ()=>loadConflict(button.getAttribute('data-conflict')),
+  );
+  document.querySelectorAll('[data-resolve]').forEach(
+    /** Подключает сохранение объединённого варианта. */
+    button=>button.onclick=
+      /** Создаёт новую редакцию из пользовательского решения. */
+      ()=>resolveConflict(button.getAttribute('data-resolve')),
+  );
+}
+
+/** Создаёт поля правила и показывает связанные наблюдения анализа. */
+function ruleEditor(rule,index,analysis) {
+  /** Наблюдения, непосредственно связанные с текущим правилом. */
+  const evidence=(analysis?.observations||[]).filter(
+    /** Сопоставляет наблюдения по ID правила или названию признака. */
+    item=>item.ruleId===rule.id||rule.text.toLowerCase().includes(String(item.feature||'').toLowerCase()),
+  );
+  return '<div class="rule"><label>ID<input data-rule-id value="'+escapeHtml(rule.id)+'"></label><label>Область<select data-rule-scope>'+['all','symbol','character','environment','ui'].map(
+    /** Создаёт вариант области правила. */
+    scope=>'<option '+(rule.scope===scope?'selected':'')+'>'+scope+'</option>',
+  ).join('')+'</select></label><label>Правило<textarea data-rule-text>'+escapeHtml(rule.text)+'</textarea></label>'+(evidence.length?evidence.map(
+    /** Показывает свидетельство для этого правила. */
+    item=>'<div class="evidence"><strong>'+escapeHtml(item.status)+'</strong> · '+escapeHtml(item.feature||'наблюдение')+': '+escapeHtml(item.value||item.text)+'<br>Референсы: '+escapeHtml((item.referenceIds||[]).join(', '))+' · метод: '+escapeHtml(item.method||'не указан')+'</div>',
+  ).join(''):analysis?'<div class="evidence">Основание не установлено для этого правила.</div>':'')+'<button data-remove="'+index+'">Удалить правило</button></div>';
+}
+
+/** Добавляет пустую форму нового правила. */
+function addRule() {
+  /** Контейнер формы правил. */
+  const root=$('rules');
+  /** Заглушка для пустого списка, которую нужно убрать перед вставкой правила. */
+  const messageNode=root.querySelector('.muted'); if(messageNode) messageNode.remove();
+  /** Индекс новой строки правила. */
+  const index=root.querySelectorAll('.rule').length;
+  root.insertAdjacentHTML('beforeend',ruleEditor({id:'R-'+crypto.randomUUID().slice(0,8),scope:'all',text:''},index,null));
+  root.querySelectorAll('[data-remove]').forEach(
+    /** Подключает удаление каждой строки правила. */
+    button=>button.onclick=
+      /** Удаляет выбранное правило из формы. */
+      ()=>button.closest('.rule').remove(),
+  );
+}
+
+/** Собирает паспорт из формы и сохраняет с проверкой базовой редакции. */
+async function saveEditor() {
+  /** Снимок паспорта до ввода правок. */
+  const selected=currentDetail.revisions.find(
+    /** Находит сохранённую редакцию, показанную при начале редактирования. */
+    item=>item.revision===baseRevision,
+  );
+  /** Новое значение паспорта, собранное из полей формы. */
+  const passport=structuredClone(selected.passport);
+  passport.rules=[...document.querySelectorAll('.rule')].map(
+    /** Собирает поля каждой формы правила в паспорт. */
+    node=>({id:node.querySelector('[data-rule-id]').value.trim(),scope:node.querySelector('[data-rule-scope]').value,text:node.querySelector('[data-rule-text]').value.trim()}),
+  );
+  /** Результат сохранения или детектор конкурентного изменения. */
+  const result=await api('/api/styles/'+encodeURIComponent(active),{method:'PUT',body:JSON.stringify({baseRevision,baseVersion,passport,basePassport})});
+  if(result.kind==='conflict') { message('Обнаружен конфликт. Введённая правка сохранена как отдельный черновик; выберите сохранённое или объединённое значение ниже.',true); await openStyle(active); return; }
+  message('Черновик сохранён.'); await refreshLibrary(); await openStyle(active,result.revision.revision);
+}
+
+/** Утверждает открытый черновик и создаёт неизменяемую редакцию. */
+async function approve() {
+  /** Утверждённая неизменяемая редакция, возвращённая сервером. */
+  const result=await api('/api/styles/'+encodeURIComponent(active)+'/approve',{method:'POST',body:JSON.stringify({revision:baseRevision,baseVersion})});
+  message('Редакция '+result.revision.revision+' утверждена.'); await refreshLibrary(); await openStyle(active,baseRevision);
+}
+
+/** Скачивает экспорт и одновременно сохраняет его в выбранном каталоге данных. */
+async function downloadExport(format,revision) {
+  /** Экспорт, сохранённый сервером в каталоге данных. */
+  const result=await api('/api/styles/'+encodeURIComponent(active)+'/export?revision='+revision+'&format='+format);
+  /** Файл для скачивания в браузере. */
+  const blob=new Blob([result.content],{type:format==='json'?'application/json':'text/markdown'});
+  /** Временная ссылка для сохранения файла пользователем. */
+  const link=document.createElement('a'); link.href=URL.createObjectURL(blob); link.download=active+'-r'+revision+'.'+(format==='json'?'json':'md'); link.click(); URL.revokeObjectURL(link.href);
+}
+
+/** Создаёт задание из утверждённой редакции и выбранного брифа. */
+async function createJob(revision,briefId) {
+  if(!briefId){message('Добавьте бриф перед созданием задания.',true);return;}
+  /** Сохранённый снимок задания с точной редакцией и хэшем. */
+  const result=await api('/api/styles/'+encodeURIComponent(active)+'/jobs',{method:'POST',body:JSON.stringify({revision,briefId})});
+  message('Задание сохранено. SHA-256: '+result.job.sha256); await openStyle(active,revision);
+}
+
+/** Сравнивает два сохранённых снимка по ID и тексту правил. */
+async function compareRevision(leftRevision,rightRevision) {
+  /** Данные двух редакций, загруженные параллельно для сравнения. */
+  const pair=await Promise.all([api('/api/styles/'+encodeURIComponent(active)+'/revision/'+leftRevision),api('/api/styles/'+encodeURIComponent(active)+'/revision/'+rightRevision)]);
+  /** Индекс правил первой редакции по ID. */
+  const left=new Map(pair[0].revision.passport.rules.map(
+    /** Индексирует текст и область правила первой редакции. */
+    rule=>[rule.id,{text:rule.text,scope:rule.scope}],
+  ));
+  /** Индекс правил второй редакции по ID. */
+  const right=new Map(pair[1].revision.passport.rules.map(
+    /** Индексирует текст и область правила второй редакции. */
+    rule=>[rule.id,{text:rule.text,scope:rule.scope}],
+  ));
+  /** Все ID правил, присутствующие хотя бы в одной редакции. */
+  const ids=new Set([...left.keys(),...right.keys()]);
+  /** Правила, текст или область которых различаются между редакциями. */
+  const changed=[...ids].filter(
+    /** Находит добавленные, удалённые или изменённые правила. */
+    id=>JSON.stringify(left.get(id))!==JSON.stringify(right.get(id)),
+  );
+  message(changed.length?'Изменены правила (текст или область): '+changed.join(', '):'Между этими редакциями нет изменений правил.');
+}
+
+/** Загружает конфликтующую форму в редактор для выбора или ручного объединения. */
+async function loadConflict(conflictId) {
+  /** Актуальные снимки стиля и список сохранённых конфликтов. */
+  const detail=await api('/api/styles/'+encodeURIComponent(active));
+  /** Три версии, сохранённые при конфликтующем сохранении. */
+  const conflict=detail.conflicts.find(
+    /** Находит сохранённый снимок выбранного конфликта. */
+    item=>item.id===conflictId,
+  );
+  /** Последняя редакция, поверх которой пользователь разрешит конфликт. */
+  const current=detail.revisions[0];
+  if(!conflict||!current)throw new Error('Конфликт не найден');
+  currentDetail=detail; baseRevision=current.revision; baseVersion=current.version; renderEditor({...current,passport:conflict.proposed},detail);
+  $('approve').disabled=true;
+  message('Сейчас показана предложенная правка. Измените поля для ручного объединения, затем нажмите «Сохранить объединённую форму как новую редакцию» в панели конфликта.');
+  $('save').disabled=true;
+}
+
+/** Сохраняет выбранный или объединённый вариант новой редакцией. */
+async function resolveConflict(conflictId) {
+  /** Редакция и счётчик версии, показанные пользователю перед разрешением. */
+  const current=currentDetail.revisions[0];
+  /** База итогового паспорта до наложения конфликтующих правил. */
+  let passport=structuredClone(current.passport);
+  /** Объединённые пользователем правила из формы. */
+  const formRules=[...document.querySelectorAll('.rule')].map(
+    /** Собирает объединённые пользователем правила из формы. */
+    node=>({id:node.querySelector('[data-rule-id]').value.trim(),scope:node.querySelector('[data-rule-scope]').value,text:node.querySelector('[data-rule-text]').value.trim()}),
+  );
+  passport.rules=formRules;
+  try {
+    await api('/api/styles/'+encodeURIComponent(active)+'/conflicts/'+encodeURIComponent(conflictId)+'/resolve',{method:'POST',body:JSON.stringify({passport,baseRevision:current.revision,baseVersion:current.version})});
+    message('Конфликт разрешён новой редакцией; исходные черновики остались в истории.'); await refreshLibrary(); await openStyle(active);
+  } catch(error) {
+    message(error.message+' Текущая версия обновлена; проверьте три снимка конфликта и повторите решение.',true);
+    await openStyle(active);
+  }
+}
+
+/** Запускает анализ выбранного набора, запрашивая точное согласие для внешнего получателя. */
+async function runAnalysis() {
+  /** ID выбранного каталога референсов plan-2. */
+  const catalogId=document.querySelector('input[name="catalog"]:checked')?.value;
+  /** Выбранный режим локальной или внешней интерпретации. */
+  const mode=$('analysisMode').value;
+  /** Идентификатор получателя, если выбран внешний анализ. */
+  const recipient=$('recipient').value.trim();
+  if(!catalogId)throw new Error('Выберите набор изображений');
+  /** Отметка подтверждения, которую передадим локальному сервису. */
+  let confirmTransfer=false;
+  if(mode==='http') {
+    if(!recipient)throw new Error('Укажите конкретного получателя');
+    /** Сводка набора с условиями передачи по каждому референсу. */
+    const catalog=library.catalogs.find(
+      /** Получает количество изображений для диалога согласия. */
+      item=>item.id===catalogId,
+    );
+    /** Точный список условий, показанный пользователю до согласия. */
+    const terms=(catalog?.references||[]).map(
+      /** Готовит условия конкретного изображения для диалога согласия. */
+      reference=>reference.id+': '+(reference.externalAnalysisAllowed?'РАЗРЕШЕНО — ':'ЗАПРЕЩЕНО — ')+reference.usageTerms,
+    ).join('\\n');
+    confirmTransfer=window.confirm('Разрешить отправку набора '+catalogId+' ('+(catalog?.count||0)+' изображений) получателю «'+recipient+'»?\\n\\nУсловия по каждому изображению:\\n'+terms);
+    if(!confirmTransfer)return;
+  }
+  /** Сохранённый анализ и открытая редакция черновика. */
+  const result=await api('/api/analyze',{method:'POST',body:JSON.stringify({catalogId,mode,recipient,confirmTransfer})});
+  message('Анализ завершён. Открыт черновик редакции '+result.revision.revision+'.'); await refreshLibrary(); await openStyle(result.revision.passport.styleId);
+}
+
+/** Создаёт пустой паспорт выбранной категории. */
+async function createStyle() {
+  /** Устойчивый ID нового стиля, заданный владельцем. */
+  const styleId=$('newStyleId').value.trim();
+  /** Созданный паспорт с выбранной категорией. */
+  const result=await api('/api/styles',{method:'POST',body:JSON.stringify({styleId,title:$('newTitle').value.trim(),category:$('newCategory').value})});
+  await refreshLibrary(); await openStyle(result.revision.styleId);
+}
+
+$('createStyle').onclick=
+  /** Запускает создание паспорта и показывает диагностику формы. */
+  ()=>createStyle().catch(
+    /** Отображает ошибку создания паспорта. */
+    error=>message(error.message,true),
+  );
+$('analyze').onclick=
+  /** Запускает анализ выбранного набора из браузера. */
+  ()=>runAnalysis().catch(
+    /** Отображает диагностику анализа без абсолютных путей. */
+    error=>message(error.message,true),
+  );
+refreshLibrary().catch(
+  /** Показывает ошибку начальной загрузки библиотеки. */
+  error=>message(error.message,true),
+);
+</script>
+</body>
+</html>`;

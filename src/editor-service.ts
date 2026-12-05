@@ -1,0 +1,502 @@
+import { randomBytes } from "node:crypto";
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { resolve } from "node:path";
+import { analyzeReferenceCatalog, createReferenceDraft } from "./reference-analysis.js";
+import { getReferenceCatalogId, readReferenceCatalog, referenceCatalogSchema } from "./reference-catalog.js";
+import { EditorStore, type EditorRevision, type SaveRevisionResult } from "./editor-store.js";
+import { editorPage } from "./editor-page.js";
+import { describePassport } from "./operations.js";
+import { stylePassportSchema, type StylePassport } from "./style.js";
+
+/** Параметры локального браузерного сервиса. */
+export interface EditorServerOptions {
+  /** Каталог SQLite, экспортов и локальных черновиков. */
+  dataDirectory: string;
+  /** TCP порт, доступный только на loopback. */
+  port: number;
+}
+
+/** Сервер редактора и метод его безопасного завершения. */
+export interface EditorServerHandle {
+  /** Фактический порт, на котором слушает сервер. */
+  port: number;
+  /** Закрывает HTTP сервер и SQLite соединение. */
+  close: () => Promise<void>;
+}
+
+/** Поля браузерной формы создания пустого паспорта. */
+interface CreateStyleRequest {
+  /** Отображаемое имя стиля. */
+  title?: string;
+  /** Устойчивый идентификатор стиля. */
+  styleId?: string;
+  /** Категория создаваемого брифа. */
+  category?: string;
+  /** Новый объект, к которому относится бриф. */
+  subject?: string;
+}
+
+/** Поля запуска анализа выбранного набора plan-2. */
+interface AnalyzeRequest {
+  /** Идентификатор импортированного каталога. */
+  catalogId?: string;
+  /** Локальный анализ, фикстура либо внешний HTTP-анализатор. */
+  mode?: "local" | "fixture" | "http";
+  /** Получатель внешней передачи изображений. */
+  recipient?: string;
+  /** Явное согласие на отправку этому получателю. */
+  confirmTransfer?: boolean;
+}
+
+/** Форма сохранения паспорта с номером исходной редакции. */
+interface SavePassportRequest {
+  /** Редакция, которую читал пользователь перед вводом правки. */
+  baseRevision?: number;
+  /** Версия формы, которую читал пользователь перед вводом правки. */
+  baseVersion?: number;
+  /** Паспорт после изменения формы. */
+  passport?: unknown;
+  /** Неизменяемый снимок паспорта, который редактировал пользователь. */
+  basePassport?: unknown;
+}
+
+/** Запрос утверждения черновой редакции. */
+interface ApproveRequest {
+  /** Редакция для утверждения. */
+  revision?: number;
+  /** Версия формы, которую пользователь просмотрел перед утверждением. */
+  baseVersion?: number;
+}
+
+/** Поля создания задания из утверждённого паспорта. */
+interface CreateJobRequest {
+  /** Утверждённая редакция паспорта. */
+  revision?: number;
+  /** ID брифа в выбранном паспорте. */
+  briefId?: string;
+}
+
+/** Форма разрешения конфликта редактирования. */
+interface ResolveConflictRequest {
+  /** Выбранная или объединённая пользователем модель паспорта. */
+  passport?: unknown;
+  /** Редакция, показанная пользователю при открытии конфликта. */
+  baseRevision?: number;
+  /** Версия формы, показанная пользователю при открытии конфликта. */
+  baseVersion?: number;
+}
+
+/** Безопасные данные референса, которые допускается показывать в браузере. */
+interface BrowserReference {
+  /** Локальный стабильный ID референса. */
+  id: string;
+  /** SHA-256 исходных байтов. */
+  sha256: string;
+  /** Категория источника. */
+  category?: string;
+}
+
+/** Наблюдение анализа без исходного пути и лицензионных метаданных. */
+interface BrowserObservation {
+  /** ID правила, если наблюдение было сопоставлено с ним. */
+  ruleId?: string;
+  /** Текст интерпретации. */
+  text: string;
+  /** Состояние достаточности наблюдения. */
+  status: string;
+  /** ID связанных референсов. */
+  referenceIds: string[];
+  /** ID наблюдения для сопоставления противоречий. */
+  id?: string;
+  /** Название нормализованного признака. */
+  feature?: string;
+  /** Значение признака. */
+  value?: string;
+  /** Метод анализа. */
+  method?: string;
+  /** Противоречащие ID наблюдений. */
+  conflictIds?: string[];
+  /** Область применения правила. */
+  scope?: string;
+}
+
+/** Локальная evidence-проекция без абсолютных путей и разрешений. */
+interface BrowserAnalysis {
+  /** Версия контракта локальной записи. */
+  analysisVersion?: number;
+  /** Идентификатор стиля. */
+  styleId: string;
+  /** Безопасная проекция референсов. */
+  references: BrowserReference[];
+  /** Наблюдения, нужные редактору. */
+  observations: BrowserObservation[];
+  /** Объект, зарезервированный до анализа. */
+  reservedSubject: string;
+  /** Результат визуальной интерпретации. */
+  analysisStatus?: string;
+  /** Причина отсутствия визуального анализа. */
+  analysisNote?: string;
+}
+
+/** Условия одного референса для показа перед внешней передачей. */
+interface BrowserConsentReference {
+  /** Стабильный ID изображения. */
+  id: string;
+  /** Разрешает ли владелец условий внешнюю передачу. */
+  externalAnalysisAllowed: boolean;
+  /** Текст условий использования без локального абсолютного пути. */
+  usageTerms: string;
+}
+
+/** Каталог с данными, необходимыми для браузерного выбора и согласия. */
+interface BrowserCatalog {
+  /** Стабильный ID набора. */
+  id: string;
+  /** ID стиля каталога. */
+  styleId: string;
+  /** Объект, зарезервированный при импорте. */
+  reservedSubject: string;
+  /** Количество изображений набора. */
+  count: number;
+  /** Категории объектов в наборе. */
+  categories: string[];
+  /** Условия передачи для каждого изображения. */
+  references: BrowserConsentReference[];
+}
+
+/** Максимальный размер JSON запроса от формы редактора. */
+const MAX_BODY_BYTES = 2 * 1024 * 1024;
+
+/** Возвращает JSON-ответ с явно указанным UTF-8 типом. */
+const sendJson = (response: ServerResponse, status: number, value: unknown): void => {
+  response.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
+  response.end(`${JSON.stringify(value)}\n`);
+};
+
+/** Удаляет абсолютные пути пользователя из ошибок, показываемых в браузере. */
+const redactLocalPaths = (message: string): string => message
+  .replace(/(['"])(?:[A-Za-z]:\\|\/)[^'"]+\1/gu, "'[локальный путь]'")
+  .replace(/(?:[A-Za-z]:\\|\/)[^\s'"]+/gu, "[локальный путь]");
+
+/** Читает ограниченное по размеру JSON тело запроса. */
+const readJsonBody = async (request: IncomingMessage): Promise<unknown> => {
+  const chunks: Buffer[] = [];
+  let bytes = 0;
+  for await (const chunk of request) {
+    const data = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    bytes += data.length;
+    if (bytes > MAX_BODY_BYTES) throw new Error("Тело запроса превышает 2 МБ");
+    chunks.push(data);
+  }
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString("utf8")) as unknown;
+  } catch (error) {
+    throw new Error(`Некорректный JSON запроса: ${error instanceof Error ? error.message : String(error)}`);
+  }
+};
+
+/** Проверяет заголовки браузера и временный токен от DNS rebinding и чужих страниц. */
+const isSameLocalOrigin = (request: IncomingMessage, token: string, port: number): boolean => {
+  const host = request.headers.host;
+  if (host !== `127.0.0.1:${port}` && host !== `localhost:${port}`) return false;
+  const origin = request.headers.origin;
+  if (origin && origin !== `http://${host}`) return false;
+  return request.headers["x-ebb-token"] === token;
+};
+
+/** Создаёт минимальный допустимый паспорт для выбранного стиля и категории. */
+const makeEmptyPassport = (styleId: string, category: "symbol" | "character" | "environment" | "ui", subject: string): StylePassport => stylePassportSchema.parse({
+  schemaVersion: "0.1-draft",
+  styleId,
+  revision: 1,
+  rules: [],
+  briefs: [{
+    id: `brief-${randomBytes(6).toString("hex")}`,
+    category,
+    subject,
+    profile: { format: "PNG", width: 512, height: 512, background: "transparent" },
+  }],
+});
+
+/** Удаляет локальные пути, происхождение, лицензии и разрешения передачи из ответа браузеру. */
+const sanitizeAnalysis = (input: unknown): BrowserAnalysis | null => {
+  if (!input || typeof input !== "object") return null;
+  const analysis = input as Record<string, unknown>;
+  const references = Array.isArray(analysis.references) ? analysis.references as Array<Record<string, unknown>> : [];
+  const observations = Array.isArray(analysis.observations) ? analysis.observations as Array<Record<string, unknown>> : [];
+  return {
+    ...(typeof analysis.analysisVersion === "number" ? { analysisVersion: analysis.analysisVersion } : {}),
+    styleId: typeof analysis.styleId === "string" ? redactLocalPaths(analysis.styleId) : "",
+    references: references.flatMap(
+      /** Оставляет только идентификатор, checksum и отображаемые метаданные. */
+      (reference) => typeof reference.id === "string" && typeof reference.sha256 === "string"
+      ? [{
+          id: reference.id,
+          sha256: reference.sha256,
+          ...(typeof reference.category === "string" ? { category: reference.category } : {}),
+        }]
+      : [],
+    ),
+    observations: observations.flatMap(
+      /** Оставляет поля наблюдения, нужные для связи основания с правилом. */
+      (observation) => typeof observation.text === "string" && typeof observation.status === "string"
+      ? [{
+          text: redactLocalPaths(observation.text),
+          status: observation.status,
+          referenceIds: Array.isArray(observation.referenceIds) ? observation.referenceIds.filter(
+            /** Убирает некорректные значения из массива ID. */
+            (id): id is string => typeof id === "string",
+          ) : [],
+          ...(typeof observation.ruleId === "string" ? { ruleId: observation.ruleId } : {}),
+          ...(typeof observation.id === "string" ? { id: observation.id } : {}),
+          ...(typeof observation.feature === "string" ? { feature: redactLocalPaths(observation.feature) } : {}),
+          ...(typeof observation.value === "string" ? { value: redactLocalPaths(observation.value) } : {}),
+          ...(typeof observation.method === "string" ? { method: redactLocalPaths(observation.method) } : {}),
+          ...(Array.isArray(observation.conflictIds) ? { conflictIds: observation.conflictIds.filter(
+            /** Сохраняет только строковые идентификаторы связанных противоречий. */
+            (id): id is string => typeof id === "string",
+          ) } : {}),
+          ...(typeof observation.scope === "string" ? { scope: observation.scope } : {}),
+        }]
+      : [],
+    ),
+    reservedSubject: typeof analysis.reservedSubject === "string" ? redactLocalPaths(analysis.reservedSubject) : "",
+    ...(typeof analysis.analysisStatus === "string" ? { analysisStatus: analysis.analysisStatus } : {}),
+    ...(typeof analysis.analysisNote === "string" ? { analysisNote: redactLocalPaths(analysis.analysisNote) } : {}),
+  };
+};
+
+/** Формирует безопасный для браузера снимок редакции. */
+const sanitizeRevision = (revision: EditorRevision): EditorRevision => ({
+  ...revision,
+  analysis: sanitizeAnalysis(revision.analysis),
+});
+
+/** Убирает локальные пути из результата сохранения и актуальной редакции конфликта. */
+const sanitizeSaveResult = (result: SaveRevisionResult): SaveRevisionResult => result.kind === "saved"
+  ? { kind: "saved", revision: sanitizeRevision(result.revision) }
+  : { ...result, current: sanitizeRevision(result.current) };
+
+/**
+ * Запускает локальный HTTP сервер с API редактора и безопасным доступом к данным.
+ * @param options Каталог данных и порт сервера.
+ * @returns Адрес локального сервера и функцию завершения работы.
+ * @throws Ошибка файловой системы или занятый порт.
+ */
+export const startEditorServer = async (options: EditorServerOptions): Promise<EditorServerHandle> => {
+  const dataDirectory = resolve(options.dataDirectory);
+  await mkdir(dataDirectory, { recursive: true });
+  const store = new EditorStore(dataDirectory);
+  const token = randomBytes(24).toString("hex");
+  const server: Server = createServer(
+    /** Проверяет маршрут и выполняет локальную операцию интерфейса. */
+    async (request, response) => {
+    const address = request.url ?? "/";
+    const url = new URL(address, `http://${request.headers.host ?? "127.0.0.1"}`);
+    try {
+      if (request.method === "GET" && url.pathname === "/") {
+        response.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
+        response.end(editorPage(token));
+        return;
+      }
+      if (!isSameLocalOrigin(request, token, options.port)) {
+        sendJson(response, 403, { error: "Локальная сессия истекла или запрос пришёл с другого источника" });
+        return;
+      }
+      if (request.method === "GET" && url.pathname === "/api/library") {
+        const catalog = await readReferenceCatalog(process.cwd());
+        const references: BrowserCatalog[] = catalog.references.length ? [{
+          id: getReferenceCatalogId(catalog),
+          styleId: catalog.styleId,
+          reservedSubject: catalog.reservedSubject,
+          count: catalog.references.length,
+          categories: [...new Set(catalog.references.map(
+            /** Собирает категории, представленные в выбранном наборе. */
+            (reference) => reference.category,
+          ))],
+          references: catalog.references.map(
+            /** Добавляет условия внешней передачи без исходного пути. */
+            (reference) => ({
+              id: reference.id,
+              externalAnalysisAllowed: reference.externalAnalysisAllowed,
+              usageTerms: redactLocalPaths(reference.usageTerms),
+            }),
+          ),
+        }] : [];
+        sendJson(response, 200, {
+          styles: store.listStyles().map(
+            /** Удаляет локальные пути анализа из карточек библиотеки. */
+            (style) => ({ ...style, latest: sanitizeRevision(style.latest) }),
+          ),
+          catalogs: references,
+        });
+        return;
+      }
+      if (request.method === "POST" && url.pathname === "/api/styles") {
+        const body = await readJsonBody(request) as CreateStyleRequest;
+        if (!body.styleId || !body.category || !["symbol", "character", "environment", "ui"].includes(body.category)) {
+          sendJson(response, 400, { error: "Укажите ID стиля и допустимую категорию" });
+          return;
+        }
+        const title = body.title?.trim() || body.styleId;
+        const passport = makeEmptyPassport(body.styleId, body.category as "symbol" | "character" | "environment" | "ui", body.subject?.trim() || "Новый объект");
+        sendJson(response, 201, { revision: store.createStyle(title, passport) });
+        return;
+      }
+      if (request.method === "POST" && url.pathname === "/api/analyze") {
+        const body = await readJsonBody(request) as AnalyzeRequest;
+        if (!body.catalogId) {
+          sendJson(response, 400, { error: "Выберите импортированный набор изображений" });
+          return;
+        }
+        const importedCatalog = referenceCatalogSchema.parse(await readReferenceCatalog(process.cwd()));
+        if (getReferenceCatalogId(importedCatalog) !== body.catalogId) throw new Error("Выбранный набор изменился или больше недоступен");
+        const localStorage = resolve(dataDirectory, ".ebb-style-dna");
+        await mkdir(localStorage, { recursive: true });
+        await writeFile(resolve(localStorage, "reference-catalog.json"), `${JSON.stringify(importedCatalog, null, 2)}\n`, "utf8");
+        if (body.mode === "fixture") {
+          const fixtureDirectory = resolve(dataDirectory, "examples/plan-2");
+          await mkdir(fixtureDirectory, { recursive: true });
+          const fixture = await readFile(resolve(process.cwd(), "examples/plan-2/visual-observations.json"));
+          await writeFile(resolve(fixtureDirectory, "visual-observations.json"), fixture);
+        }
+        const category = importedCatalog.references[0]?.category ?? "symbol";
+        const existing = store.listStyles().find(
+          /** Ищет паспорт, которому принадлежит импортированный набор. */
+          (style) => style.styleId === importedCatalog.styleId,
+        );
+        if (!existing) {
+          store.createStyle(importedCatalog.styleId, makeEmptyPassport(importedCatalog.styleId, category, importedCatalog.reservedSubject));
+        }
+        const analysis = await analyzeReferenceCatalog(body.catalogId, body.mode === "local"
+          ? { localOnly: true }
+          : body.mode === "fixture"
+            ? { analyzer: "fixture:plan-2" }
+            : { analyzer: "http", ...(body.recipient ? { recipient: body.recipient } : {}), confirmTransfer: body.confirmTransfer === true }, dataDirectory);
+        const current = store.listRevisions(importedCatalog.styleId)[0];
+        if (!current) throw new Error("Не удалось создать начальную редакцию стиля");
+        const manualPath = resolve(localStorage, "editor-base-passport.json");
+        const draftPath = resolve(manualPath);
+        await writeFile(draftPath, `${JSON.stringify(current.passport, null, 2)}\n`, "utf8");
+        const result = await createReferenceDraft(body.catalogId, ".ebb-style-dna/editor-base-passport.json", "editor-drafts", dataDirectory);
+        const draftPassport = stylePassportSchema.parse(JSON.parse(await readFile(resolve(dataDirectory, result.passportPath), "utf8")));
+        const save = store.saveRevision(importedCatalog.styleId, current.revision, current.version, draftPassport, current.passport, analysis);
+        if (save.kind === "conflict") throw new Error("Пока выполнялся анализ, другая форма изменила этот стиль; черновик анализа сохранён отдельно в каталоге данных");
+        sendJson(response, 200, { revision: sanitizeRevision(save.revision), analysis: sanitizeAnalysis(analysis) });
+        return;
+      }
+      const styleMatch = url.pathname.match(/^\/api\/styles\/([^/]+)(?:\/(.*))?$/u);
+      if (styleMatch) {
+        const styleId = decodeURIComponent(styleMatch[1] ?? "");
+        const action = styleMatch[2] ?? "";
+        const revisionMatch = action.match(/^revision\/(\d+)$/u);
+        if (request.method === "GET" && revisionMatch) {
+          const revision = store.getRevision(styleId, Number(revisionMatch[1]));
+          if (!revision) {
+            sendJson(response, 404, { error: "Редакция не найдена" });
+            return;
+          }
+          sendJson(response, 200, { revision: sanitizeRevision(revision) });
+          return;
+        }
+        if (request.method === "GET" && action === "export") {
+          const revisionNumber = Number(url.searchParams.get("revision"));
+          const format = url.searchParams.get("format");
+          const revision = store.getRevision(styleId, revisionNumber);
+          if (!revision || (format !== "json" && format !== "md")) {
+            sendJson(response, 400, { error: "Укажите существующую редакцию и формат json или md" });
+            return;
+          }
+          const content = format === "json"
+            ? `${JSON.stringify(revision.passport, null, 2)}\n`
+            : describePassport(revision.passport);
+          const exportDirectory = resolve(dataDirectory, "exports");
+          await mkdir(exportDirectory, { recursive: true });
+          const safeStyleId = styleId.replace(/[^\p{L}\p{N}_.-]+/gu, "_");
+          const filename = `${safeStyleId}-r${revisionNumber}.${format === "json" ? "json" : "md"}`;
+          await writeFile(resolve(exportDirectory, filename), content, "utf8");
+          sendJson(response, 200, { content, filename });
+          return;
+        }
+        if (request.method === "GET" && action === "") {
+          const revisions = store.listRevisions(styleId);
+          if (!revisions.length) {
+            sendJson(response, 404, { error: "Стиль не найден" });
+            return;
+          }
+          sendJson(response, 200, {
+            revisions: revisions.map(
+              /** Проецирует только безопасные поля анализа в ответ браузера. */
+              (revision) => sanitizeRevision(revision),
+            ),
+            jobs: store.listJobs(styleId),
+            conflicts: store.listConflicts(styleId),
+          });
+          return;
+        }
+        if (request.method === "PUT" && action === "") {
+          const body = await readJsonBody(request) as SavePassportRequest;
+          if (!Number.isInteger(body.baseRevision) || !Number.isInteger(body.baseVersion) || !body.basePassport) throw new Error("Не указана базовая версия формы");
+          const result = store.saveRevision(styleId, body.baseRevision as number, body.baseVersion as number, body.passport, body.basePassport);
+          sendJson(response, 200, sanitizeSaveResult(result));
+          return;
+        }
+        if (request.method === "POST" && action === "approve") {
+          const body = await readJsonBody(request) as ApproveRequest;
+          if (!Number.isInteger(body.revision) || !Number.isInteger(body.baseVersion)) throw new Error("Укажите редакцию и версию паспорта");
+          sendJson(response, 200, { revision: sanitizeRevision(store.approveRevision(styleId, body.revision as number, body.baseVersion as number)) });
+          return;
+        }
+        if (request.method === "POST" && action === "jobs") {
+          const body = await readJsonBody(request) as CreateJobRequest;
+          if (!Number.isInteger(body.revision) || !body.briefId) throw new Error("Укажите утверждённую редакцию и бриф");
+          const job = store.createJob(styleId, body.revision as number, body.briefId);
+          const exportDirectory = resolve(dataDirectory, "exports");
+          await mkdir(exportDirectory, { recursive: true });
+          await writeFile(resolve(exportDirectory, `${job.id}.json`), job.content, "utf8");
+          sendJson(response, 201, { job });
+          return;
+        }
+        const resolveMatch = action.match(/^conflicts\/([^/]+)\/resolve$/u);
+        if (request.method === "POST" && resolveMatch) {
+          const body = await readJsonBody(request) as ResolveConflictRequest;
+          if (!Number.isInteger(body.baseRevision) || !Number.isInteger(body.baseVersion)) throw new Error("Укажите текущую редакцию для разрешения конфликта");
+          sendJson(response, 201, { revision: sanitizeRevision(store.resolveConflict(
+            decodeURIComponent(resolveMatch[1] ?? ""), body.baseRevision as number, body.baseVersion as number, body.passport,
+          )) });
+          return;
+        }
+      }
+      sendJson(response, 404, { error: "Маршрут не найден" });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      sendJson(response, 400, { error: redactLocalPaths(message) });
+    }
+  });
+  await new Promise<void>(
+    /** Ожидает успешного старта HTTP-сокета или сообщает системную ошибку. */
+    (resolvePromise, reject) => {
+    server.once("error", reject);
+    server.listen(options.port, "127.0.0.1", /** Разрешает запросы после успешной привязки порта. */ () => {
+      server.removeListener("error", reject);
+      resolvePromise();
+    });
+  });
+  const boundAddress = server.address();
+  const actualPort = boundAddress && typeof boundAddress !== "string" ? boundAddress.port : options.port;
+  return {
+    port: actualPort,
+    /** Останавливает сервер до закрытия базы данных. */
+    close: async () => {
+      await new Promise<void>(
+        /** Ждёт завершения активных HTTP ответов. */
+        (resolvePromise, reject) => server.close(
+          /** Завершает ожидание с результатом системного вызова close. */
+          (error) => error ? reject(error) : resolvePromise(),
+        ),
+      );
+      store.close();
+    },
+  };
+};

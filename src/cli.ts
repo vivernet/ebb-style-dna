@@ -1,9 +1,11 @@
 #!/usr/bin/env node
 import { readFile } from "node:fs/promises";
+import { resolve } from "node:path";
 import { describePassport, createHandoff, validatePassport } from "./operations.js";
 import { analyzeReferenceCatalog, createReferenceDraft } from "./reference-analysis.js";
 import { importReferenceManifest } from "./reference-catalog.js";
 import { stylePassportSchema } from "./style.js";
+import { startEditorServer } from "./editor-service.js";
 
 /** Извлекает значения и переключатели из аргументов вложенной команды. */
 const parseOptions = (args: string[]): Map<string, string | true> => {
@@ -91,13 +93,48 @@ const runReferenceCommand = async (args: string[]): Promise<void> => {
 
 /** Выполняет команду CLI и направляет ошибки в stderr с ненулевым кодом. */
 async function main(args: string[]): Promise<void> {
+  if (args[0] === "serve") {
+    const options = parseOptions(args.slice(1));
+    const unknownOption = [...options.keys()].find(
+      /** Отклоняет неподдерживаемые параметры запуска сервера. */
+      (key) => !["--data-dir", "--port"].includes(key),
+    );
+    if (unknownOption) throw new Error(`Неизвестный параметр: ${unknownOption}`);
+    const portText = options.get("--port");
+    const port = portText === undefined ? 4173 : Number(optionText(options, "--port"));
+    if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("Порт должен быть целым числом от 1 до 65535");
+    const dataDirectory = options.has("--data-dir")
+      ? resolve(optionText(options, "--data-dir"))
+      : resolve(process.cwd(), ".ebb-style-dna/editor");
+    const server = await startEditorServer({ dataDirectory, port });
+    process.stdout.write(`Локальный редактор открыт: http://127.0.0.1:${server.port}/\nКаталог данных: ${dataDirectory}\n`);
+    await new Promise<void>(
+      /** Ожидает сигнала завершения сервера. */
+      (resolvePromise) => {
+      /** Закрывает HTTP сервер по сигналу завершения процесса. */
+      const shutdown = (): void => {
+        void server.close().then(resolvePromise).catch(
+          /** Выводит ошибку остановки и завершает ожидание команды. */
+          (error: unknown) => {
+          process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
+          process.exitCode = 1;
+          resolvePromise();
+          },
+        );
+      };
+      process.once("SIGINT", shutdown);
+      process.once("SIGTERM", shutdown);
+      },
+    );
+    return;
+  }
   if (args[0] === "references") {
     await runReferenceCommand(args.slice(1));
     return;
   }
   const [command, file, briefId] = args;
   if (!command || !file || !["validate", "describe", "handoff"].includes(command)) {
-    throw new Error("Использование: ebb-style-dna <validate|describe|handoff> <passport.json> [brief-id] или ebb-style-dna references <import|analyze|draft> ...");
+    throw new Error("Использование: ebb-style-dna <validate|describe|handoff> <passport.json> [brief-id], ebb-style-dna serve [--data-dir <path>] [--port <port>] или ebb-style-dna references <import|analyze|draft> ...");
   }
   const raw = await readFile(file, "utf8");
   let input: unknown;

@@ -14,9 +14,9 @@ async function findSources(directory) {
 }
 
 /** Проверяет, что экспортируемые объявления содержат русскоязычный JSDoc. */
-export function hasRussianJSDoc(source) {
+export function hasRussianJSDoc(source, checkLocalVariables = false) {
   const sourceFile = ts.createSourceFile("source.ts", source, ts.ScriptTarget.Latest, true);
-  const errors = [];
+  const errors = sourceFile.parseDiagnostics.map((diagnostic) => `ошибка синтаксиса: ${ts.flattenDiagnosticMessageText(diagnostic.messageText, " ")}`);
   const isDocumented = (node) => ts.getJSDocCommentsAndTags(node)
     .some((doc) => /[А-Яа-яЁё]/u.test(doc.getText(sourceFile)));
   const declarationKinds = new Set([
@@ -38,11 +38,13 @@ export function hasRussianJSDoc(source) {
     let subject = null;
     if (declarationKinds.has(node.kind)) subject = node;
     if (ts.isArrowFunction(node)) subject = node;
-    if (ts.isVariableStatement(node) && ts.getModifiers(node)?.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword)) {
+    if (ts.isVariableStatement(node) && (checkLocalVariables || ts.getModifiers(node)?.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword))) {
       subject = node;
     }
     if (subject && !isDocumented(subject)) {
-      const name = subject.name?.getText(sourceFile) ?? subject.parent?.name?.getText(sourceFile) ?? "объявление";
+      const name = ts.isVariableStatement(subject)
+        ? subject.declarationList.declarations.map((declaration) => declaration.name.getText(sourceFile)).join(", ")
+        : subject.name?.getText(sourceFile) ?? subject.parent?.name?.getText(sourceFile) ?? "объявление";
       errors.push(`${name}: отсутствует русскоязычный JSDoc`);
     }
     if (ts.isCallExpression(node) && node.expression.getText(sourceFile) === "z.object") {
@@ -66,7 +68,20 @@ async function main() {
   const files = await findSources("src");
   const errors = [];
   for (const file of files) {
-    errors.push(...hasRussianJSDoc(await readFile(file, "utf8")).map((error) => `${file}: ${error}`));
+    const source = await readFile(file, "utf8");
+    errors.push(...hasRussianJSDoc(source).map((error) => `${file}: ${error}`));
+    if (file.endsWith("editor-page.ts")) {
+      const javascriptModule = ts.transpileModule(source, {
+        compilerOptions: { module: ts.ModuleKind.ES2022, target: ts.ScriptTarget.ES2022 },
+      }).outputText;
+      const moduleUrl = `data:text/javascript;base64,${Buffer.from(javascriptModule).toString("base64")}`;
+      const pageModule = await import(moduleUrl);
+      const generatedPage = pageModule.editorPage("local-session");
+      const embeddedScript = generatedPage.match(/<script>\s*([\s\S]*?)\s*<\/script>/u)?.[1];
+      if (embeddedScript) {
+        errors.push(...hasRussianJSDoc(embeddedScript, true).map((error) => `${file}: generated browser JS ${error}`));
+      }
+    }
   }
   if (errors.length) {
     process.stderr.write(`${errors.join("\n")}\n`);
