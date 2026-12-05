@@ -41,3 +41,22 @@
 После успешной интеграции и проверки опубликованного родителя, если он ведётся на сервере, докажи включение результата дочерней ветки. Для обычного слияния проверь достижимость коммита. Для squash сверь перенесённые изменения и отсутствие уникальной неперенесённой работы. Из другой рабочей копии проверь список worktree, владельца, незакоммиченные, новые и ценные игнорируемые файлы. Удали только созданный для этой задачи чистый временный worktree, затем временную локальную ветку и её опубликованную копию, если она была. При удалении удалённой ветки проверь ожидаемый SHA и защити операцию от изменения tip между проверкой и удалением. Если эквивалентность, чистоту или владение подтвердить нельзя, сохрани ветку или worktree и запиши причину. Основную рабочую копию и чужие ветки оставь доступными.
 
 Поведение штатной команды описано в [справочнике OpenSpec CLI](https://github.com/Fission-AI/OpenSpec/blob/main/docs/cli.md).
+
+## Локальная разработка
+
+Каркас проекта использует Node.js 26 LTS, pnpm 10.34.9, TypeScript strict и ESM. Из корня репозитория установи lockfile и запусти полный набор проверок:
+
+```sh
+corepack pnpm install --frozen-lockfile
+pnpm verify
+```
+
+`verify` запускает проверку типов, русскоязычных JSDoc, тесты, генерацию JSON Schema, сборку и строгую валидацию текущего изменения OpenSpec. После сборки CLI доступен командами:
+
+```sh
+node dist/cli.js validate examples/matte-enamel/passport-and-briefs.json
+node dist/cli.js describe examples/matte-enamel/passport-and-briefs.json
+node dist/cli.js handoff examples/matte-enamel/passport-and-briefs.json sound
+```
+
+OpenSpec CLI 2.3.0 входит в devDependencies. Зависимости и команды CI закреплены в `package.json`, `pnpm-lock.yaml` и `.github/workflows/ci.yml`.

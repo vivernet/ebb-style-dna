@@ -1,0 +1,85 @@
+{
+  "schemaVersion": "0.1-draft",
+  "styleId": "matte-enamel",
+  "revision": 1,
+  "rules": [
+    {
+      "id": "G1",
+      "scope": "all",
+      "text": "Основной мягкий блик слева сверху, тень холодная справа снизу."
+    },
+    {
+      "id": "G2",
+      "scope": "all",
+      "text": "Используй матовую эмаль, две ступени тона и тёплую светлую кромку."
+    },
+    {
+      "id": "S1",
+      "scope": "symbol",
+      "text": "Сохрани читаемость ключевой детали в ячейке 64 × 64."
+    },
+    {
+      "id": "C1",
+      "scope": "character",
+      "text": "Выдели лицо самым светлым пятном фигуры. В руках оставь один узнаваемый атрибут."
+    },
+    {
+      "id": "B1",
+      "scope": "environment",
+      "text": "Понизь контраст в центральной половине холста по ширине, чтобы сохранить место под игровое поле."
+    },
+    {
+      "id": "U1",
+      "scope": "ui",
+      "text": "Отличай состояния звука также геометрией. Сохрани одинаковые толщину обводки и границы кнопки."
+    }
+  ],
+  "briefs": [
+    {
+      "id": "bell",
+      "category": "symbol",
+      "subject": "Маячный колокол с хорошо видимым языком под раструбом",
+      "acceptance": "Язык колокола различим в ячейке 64 × 64.",
+      "profile": {
+        "format": "PNG",
+        "width": 512,
+        "height": 512,
+        "background": "transparent"
+      }
+    },
+    {
+      "id": "keeper",
+      "category": "character",
+      "subject": "Смотритель маяка с фонарём",
+      "profile": {
+        "format": "WebP",
+        "width": 512,
+        "height": 1024,
+        "background": "transparent"
+      }
+    },
+    {
+      "id": "bay",
+      "category": "environment",
+      "subject": "Бухта на закате",
+      "profile": {
+        "format": "PNG",
+        "width": 1600,
+        "height": 900,
+        "background": "opaque"
+      }
+    },
+    {
+      "id": "sound",
+      "category": "ui",
+      "subject": "Кнопка звука, два состояния",
+      "acceptance": "При открытии видна только группа sound-on. При переключении видимости двух групп видна только sound-off. Границы кнопки совпадают.",
+      "profile": {
+        "format": "SVG",
+        "width": 64,
+        "height": 64,
+        "background": "transparent"
+      }
+    }
+  ]
+}

@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" fill="none">
+  <defs>
+    <linearGradient id="case" x1="55" y1="48" x2="211" y2="213" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#F3C66F"/>
+      <stop offset=".48" stop-color="#C98B35"/>
+      <stop offset="1" stop-color="#8F5527"/>
+    </linearGradient>
+    <linearGradient id="face" x1="76" y1="65" x2="184" y2="190" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#F6D991"/>
+      <stop offset="1" stop-color="#D7A74F"/>
+    </linearGradient>
+    <linearGradient id="needle" x1="105" y1="83" x2="156" y2="174" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#FFF8DB"/>
+      <stop offset=".48" stop-color="#D94F39"/>
+      <stop offset=".52" stop-color="#9E382E"/>
+      <stop offset="1" stop-color="#FFF2C8"/>
+    </linearGradient>
+  </defs>
+  <!-- cool violet cast shadow at the lower-right rim -->
+  <ellipse cx="140" cy="143" rx="103" ry="103" fill="#69517F" opacity=".8"/>
+  <!-- rounded brass compass case -->
+  <circle cx="124" cy="119" r="100" fill="url(#case)" stroke="#FFF0C9" stroke-width="6"/>
+  <circle cx="124" cy="119" r="85" fill="url(#face)" stroke="#FFF4D8" stroke-width="4"/>
+  <circle cx="124" cy="119" r="74" stroke="#A96D2C" stroke-width="2.5"/>
+  <!-- simple cardinal ticks -->
+  <g stroke="#FFF4D8" stroke-width="4" stroke-linecap="round">
+    <path d="M124 53v12M124 173v12M58 119h12M178 119h12"/>
+  </g>
+  <g stroke="#A86B2D" stroke-width="2.5" stroke-linecap="round">
+    <path d="m77 72 8 8m78 78 8 8m0-94-8 8m-78 78-8 8"/>
+  </g>
+  <!-- large, high-contrast compass needle -->
+  <path d="M124 65 151 119 124 173 97 119 124 65Z" fill="url(#needle)" stroke="#FFF8E3" stroke-width="3.5" stroke-linejoin="round"/>
+  <path d="M124 65v108" stroke="#FFF7DE" stroke-width="2" opacity=".9"/>
+  <circle cx="124" cy="119" r="8" fill="#E9BD68" stroke="#FFF8E3" stroke-width="3"/>
+  <!-- prominent upper-left convex highlight -->
+  <path d="M57 99c5-28 25-51 52-61" stroke="#FFF9E8" stroke-width="8" stroke-linecap="round" opacity=".95"/>
+  <path d="M65 77c5-8 11-14 18-19" stroke="#FFFDF4" stroke-width="3" stroke-linecap="round" opacity=".9"/>
+</svg>

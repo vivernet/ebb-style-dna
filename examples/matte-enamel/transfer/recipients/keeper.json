@@ -1,0 +1,34 @@
+{
+  "schemaVersion": "0.1-draft",
+  "styleId": "matte-enamel",
+  "revision": 1,
+  "brief": {
+    "id": "keeper",
+    "category": "character",
+    "subject": "Смотритель маяка с фонарём",
+    "profile": {
+      "format": "WebP",
+      "width": 512,
+      "height": 1024,
+      "background": "transparent"
+    }
+  },
+  "rules": [
+    {
+      "id": "G1",
+      "scope": "all",
+      "text": "Основной мягкий блик слева сверху, тень холодная справа снизу."
+    },
+    {
+      "id": "G2",
+      "scope": "all",
+      "text": "Используй матовую эмаль, две ступени тона и тёплую светлую кромку."
+    },
+    {
+      "id": "C1",
+      "scope": "character",
+      "text": "Выдели лицо самым светлым пятном фигуры. В руках оставь один узнаваемый атрибут."
+    }
+  ],
+  "sha256": "5e55e858c7b76afa31c166e089bead4a3fc64570b3bb154e6f06b73b62659b42"
+}

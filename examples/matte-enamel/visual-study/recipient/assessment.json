@@ -1,0 +1,34 @@
+{
+  "briefId": "compass",
+  "executor": "независимая Codex-сессия, получила только handoff JSON",
+  "inputPackage": "compass.json",
+  "parameters": {
+    "canvas": "256 × 256",
+    "background": "прозрачный",
+    "externalGenerationService": false
+  },
+  "technical": {
+    "svgOpenedInInkscape": true,
+    "pngPreview": "compass.png",
+    "pngDimensions": "256 × 256",
+    "pngColorChannels": "RGBA",
+    "arrowVisibleAt64px": true
+  },
+  "styleReview": {
+    "G1": "Яркий блик расположен в верхней левой части компаса.",
+    "G2": "Охристый корпус использует простые формы и светлые контуры деталей.",
+    "G3": "Фиолетовая тень заметна по нижнему правому краю.",
+    "S1": "Контрастная стрелка различима в уменьшенном просмотре 64 × 64.",
+    "deviations": [],
+    "briefMatch": true
+  },
+  "sha256": {
+    "referenceCoin": "e570070674997041064ae3f0161f5fd43cb91c49eece40112d5805c0b2d14d93",
+    "referencePitcher": "c4e9cf3b7725df4ffde5e8aa4a10b0f41b29d991564f9df05d1f887e0471c784",
+    "referenceLantern": "df1d69ce5c1f87bc2e7d2c436d7fda77c3a7a5fe0201a5a3327f91a7f3ff8702",
+    "inputPackageContent": "47cfbd928a2d21e5858ce98b40562ac248f19fa4e62f21bae55b764666f71883",
+    "inputPackageFile": "a2a1f389f2f6301e6995ea5cf05c6fa11af9080f8ebd03eaa866072bac36f97f",
+    "svg": "63537c6fcca505832c349ae470d093a25b7338a55167d3302eeedc569375b29e",
+    "pngPreview": "2d06a3a744bcaf9990cb5bcfa7d23c19c13fc90d11a13e0939c76f04c0311c1e"
+  }
+}
