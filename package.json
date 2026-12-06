@@ -14,12 +14,13 @@
     "build": "tsc -p tsconfig.json",
     "editor": "node dist/cli.js serve",
     "schema": "tsx scripts/write-schema.ts",
+    "check:toolchain": "node scripts/check-toolchain.mjs",
     "check:types": "tsc --noEmit -p tsconfig.json",
     "check:jsdoc": "node scripts/check-jsdoc.mjs",
     "test": "vitest run",
     "test:watch": "vitest",
     "openspec": "openspec validate --specs --strict",
-    "verify": "pnpm check:types && pnpm check:jsdoc && pnpm test && pnpm schema && pnpm build && pnpm openspec"
+    "verify": "pnpm check:toolchain && pnpm check:types && pnpm check:jsdoc && pnpm test && pnpm schema && pnpm build && pnpm openspec"
   },
   "dependencies": {
     "sharp": "0.35.6",
