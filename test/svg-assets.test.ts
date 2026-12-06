@@ -45,6 +45,13 @@ describe("безопасная проверка SVG plan-6", () => {
     });
   });
 
+  it("декодирует десятичные и шестнадцатеричные числовые XML-сущности", () => {
+    const decimal = Buffer.from(sourceSvg.toString().replace('width="64"', 'width="&#54;&#52;"').replace('id="speaker"', 'id="sp&#101;aker"'), "utf8");
+    const hexadecimal = Buffer.from(sourceSvg.toString().replace('width="64"', 'width="&#x36;&#x34;"').replace('id="speaker"', 'id="sp&#x65;aker"'), "utf8");
+    expect(inspectSvg(decimal, expectation)).toMatchObject({ width: 64, ids: ["sound-on", "speaker", "sound-off", "mute"] });
+    expect(inspectSvg(hexadecimal, expectation)).toMatchObject({ width: 64, ids: ["sound-on", "speaker", "sound-off", "mute"] });
+  });
+
   it("отвергает DTD и объявления XML-сущностей до разбора документа", () => {
     const doctype = Buffer.from('<!DOCTYPE svg [<!ENTITY x SYSTEM "file:///etc/passwd">]><svg/>', "utf8");
     const entity = Buffer.from('<!ENTITY x "unsafe"><svg/>', "utf8");
