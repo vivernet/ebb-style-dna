@@ -1,0 +1,368 @@
+{
+  "schemaVersion": 1,
+  "styleId": "matte-enamel",
+  "revision": 1,
+  "conditionDescriptions": {
+    "passport": "Использовать структурированные правила G1/G2 и применимое UI-правило U1 из примера паспорта.",
+    "free-description": "Компактный элемент из матовой эмали с двумя ступенями тона и тёплой светлой кромкой. Мягкий блик расположен слева сверху, холодная тень — справа снизу. В кнопке звука состояния различаются геометрией; во всех состояниях толщина обводки и граница кнопки остаются одинаковыми."
+  },
+  "sampleStatus": "Учебные вручную подготовленные фикстуры; не являются внешними генерациями или доказательством сравнения исполнителей.",
+  "files": [
+    {
+      "briefId": "sound",
+      "subject": "Кнопка переключения звука",
+      "acceptance": "sound-on/sound-off; одинаковая рамка и толщина обводки; состояния различаются геометрией.",
+      "method": "passport",
+      "variant": 1,
+      "path": "examples/plan-6/assets/passport/sound-1.svg",
+      "origin": "synthetic-fixture",
+      "profile": {
+        "format": "SVG",
+        "width": 64,
+        "height": 64,
+        "viewBox": "0 0 64 64",
+        "background": "transparent",
+        "requiredGroups": [
+          "sound-on",
+          "sound-off"
+        ],
+        "defaultVisibleGroup": "sound-on"
+      },
+      "styleRuleIds": [
+        "G1",
+        "G2",
+        "U1"
+      ]
+    },
+    {
+      "briefId": "sound",
+      "subject": "Кнопка переключения звука",
+      "acceptance": "sound-on/sound-off; одинаковая рамка и толщина обводки; состояния различаются геометрией.",
+      "method": "passport",
+      "variant": 2,
+      "path": "examples/plan-6/assets/passport/sound-2.svg",
+      "origin": "synthetic-fixture",
+      "profile": {
+        "format": "SVG",
+        "width": 64,
+        "height": 64,
+        "viewBox": "0 0 64 64",
+        "background": "transparent",
+        "requiredGroups": [
+          "sound-on",
+          "sound-off"
+        ],
+        "defaultVisibleGroup": "sound-on"
+      },
+      "styleRuleIds": [
+        "G1",
+        "G2",
+        "U1"
+      ]
+    },
+    {
+      "briefId": "spin",
+      "subject": "Кнопка повтора вращения",
+      "acceptance": "Круговая стрелка по часовой стрелке с различимым разрывом и наконечником.",
+      "method": "passport",
+      "variant": 1,
+      "path": "examples/plan-6/assets/passport/spin-1.svg",
+      "origin": "synthetic-fixture",
+      "profile": {
+        "format": "SVG",
+        "width": 64,
+        "height": 64,
+        "viewBox": "0 0 64 64",
+        "background": "transparent",
+        "requiredGroups": []
+      },
+      "styleRuleIds": [
+        "G1",
+        "G2"
+      ]
+    },
+    {
+      "briefId": "spin",
+      "subject": "Кнопка повтора вращения",
+      "acceptance": "Круговая стрелка по часовой стрелке с различимым разрывом и наконечником.",
+      "method": "passport",
+      "variant": 2,
+      "path": "examples/plan-6/assets/passport/spin-2.svg",
+      "origin": "synthetic-fixture",
+      "profile": {
+        "format": "SVG",
+        "width": 64,
+        "height": 64,
+        "viewBox": "0 0 64 64",
+        "background": "transparent",
+        "requiredGroups": []
+      },
+      "styleRuleIds": [
+        "G1",
+        "G2"
+      ]
+    },
+    {
+      "briefId": "help",
+      "subject": "Кнопка справки",
+      "acceptance": "Знак вопроса с отдельной точкой внутри круглой кнопки.",
+      "method": "passport",
+      "variant": 1,
+      "path": "examples/plan-6/assets/passport/help-1.svg",
+      "origin": "synthetic-fixture",
+      "profile": {
+        "format": "SVG",
+        "width": 64,
+        "height": 64,
+        "viewBox": "0 0 64 64",
+        "background": "transparent",
+        "requiredGroups": []
+      },
+      "styleRuleIds": [
+        "G1",
+        "G2"
+      ]
+    },
+    {
+      "briefId": "help",
+      "subject": "Кнопка справки",
+      "acceptance": "Знак вопроса с отдельной точкой внутри круглой кнопки.",
+      "method": "passport",
+      "variant": 2,
+      "path": "examples/plan-6/assets/passport/help-2.svg",
+      "origin": "synthetic-fixture",
+      "profile": {
+        "format": "SVG",
+        "width": 64,
+        "height": 64,
+        "viewBox": "0 0 64 64",
+        "background": "transparent",
+        "requiredGroups": []
+      },
+      "styleRuleIds": [
+        "G1",
+        "G2"
+      ]
+    },
+    {
+      "briefId": "win-badge",
+      "subject": "Значок выигрыша",
+      "acceptance": "Пятиконечная звезда и две ленты читаются как единый значок без текста.",
+      "method": "passport",
+      "variant": 1,
+      "path": "examples/plan-6/assets/passport/win-badge-1.svg",
+      "origin": "synthetic-fixture",
+      "profile": {
+        "format": "SVG",
+        "width": 64,
+        "height": 64,
+        "viewBox": "0 0 64 64",
+        "background": "transparent",
+        "requiredGroups": []
+      },
+      "styleRuleIds": [
+        "G1",
+        "G2"
+      ]
+    },
+    {
+      "briefId": "win-badge",
+      "subject": "Значок выигрыша",
+      "acceptance": "Пятиконечная звезда и две ленты читаются как единый значок без текста.",
+      "method": "passport",
+      "variant": 2,
+      "path": "examples/plan-6/assets/passport/win-badge-2.svg",
+      "origin": "synthetic-fixture",
+      "profile": {
+        "format": "SVG",
+        "width": 64,
+        "height": 64,
+        "viewBox": "0 0 64 64",
+        "background": "transparent",
+        "requiredGroups": []
+      },
+      "styleRuleIds": [
+        "G1",
+        "G2"
+      ]
+    },
+    {
+      "briefId": "sound",
+      "subject": "Кнопка переключения звука",
+      "acceptance": "sound-on/sound-off; одинаковая рамка и толщина обводки; состояния различаются геометрией.",
+      "method": "free-description",
+      "variant": 1,
+      "path": "examples/plan-6/assets/free-description/sound-1.svg",
+      "origin": "synthetic-fixture",
+      "profile": {
+        "format": "SVG",
+        "width": 64,
+        "height": 64,
+        "viewBox": "0 0 64 64",
+        "background": "transparent",
+        "requiredGroups": [
+          "sound-on",
+          "sound-off"
+        ],
+        "defaultVisibleGroup": "sound-on"
+      },
+      "styleRuleIds": [
+        "G1",
+        "G2",
+        "U1"
+      ]
+    },
+    {
+      "briefId": "sound",
+      "subject": "Кнопка переключения звука",
+      "acceptance": "sound-on/sound-off; одинаковая рамка и толщина обводки; состояния различаются геометрией.",
+      "method": "free-description",
+      "variant": 2,
+      "path": "examples/plan-6/assets/free-description/sound-2.svg",
+      "origin": "synthetic-fixture",
+      "profile": {
+        "format": "SVG",
+        "width": 64,
+        "height": 64,
+        "viewBox": "0 0 64 64",
+        "background": "transparent",
+        "requiredGroups": [
+          "sound-on",
+          "sound-off"
+        ],
+        "defaultVisibleGroup": "sound-on"
+      },
+      "styleRuleIds": [
+        "G1",
+        "G2",
+        "U1"
+      ]
+    },
+    {
+      "briefId": "spin",
+      "subject": "Кнопка повтора вращения",
+      "acceptance": "Круговая стрелка по часовой стрелке с различимым разрывом и наконечником.",
+      "method": "free-description",
+      "variant": 1,
+      "path": "examples/plan-6/assets/free-description/spin-1.svg",
+      "origin": "synthetic-fixture",
+      "profile": {
+        "format": "SVG",
+        "width": 64,
+        "height": 64,
+        "viewBox": "0 0 64 64",
+        "background": "transparent",
+        "requiredGroups": []
+      },
+      "styleRuleIds": [
+        "G1",
+        "G2"
+      ]
+    },
+    {
+      "briefId": "spin",
+      "subject": "Кнопка повтора вращения",
+      "acceptance": "Круговая стрелка по часовой стрелке с различимым разрывом и наконечником.",
+      "method": "free-description",
+      "variant": 2,
+      "path": "examples/plan-6/assets/free-description/spin-2.svg",
+      "origin": "synthetic-fixture",
+      "profile": {
+        "format": "SVG",
+        "width": 64,
+        "height": 64,
+        "viewBox": "0 0 64 64",
+        "background": "transparent",
+        "requiredGroups": []
+      },
+      "styleRuleIds": [
+        "G1",
+        "G2"
+      ]
+    },
+    {
+      "briefId": "help",
+      "subject": "Кнопка справки",
+      "acceptance": "Знак вопроса с отдельной точкой внутри круглой кнопки.",
+      "method": "free-description",
+      "variant": 1,
+      "path": "examples/plan-6/assets/free-description/help-1.svg",
+      "origin": "synthetic-fixture",
+      "profile": {
+        "format": "SVG",
+        "width": 64,
+        "height": 64,
+        "viewBox": "0 0 64 64",
+        "background": "transparent",
+        "requiredGroups": []
+      },
+      "styleRuleIds": [
+        "G1",
+        "G2"
+      ]
+    },
+    {
+      "briefId": "help",
+      "subject": "Кнопка справки",
+      "acceptance": "Знак вопроса с отдельной точкой внутри круглой кнопки.",
+      "method": "free-description",
+      "variant": 2,
+      "path": "examples/plan-6/assets/free-description/help-2.svg",
+      "origin": "synthetic-fixture",
+      "profile": {
+        "format": "SVG",
+        "width": 64,
+        "height": 64,
+        "viewBox": "0 0 64 64",
+        "background": "transparent",
+        "requiredGroups": []
+      },
+      "styleRuleIds": [
+        "G1",
+        "G2"
+      ]
+    },
+    {
+      "briefId": "win-badge",
+      "subject": "Значок выигрыша",
+      "acceptance": "Пятиконечная звезда и две ленты читаются как единый значок без текста.",
+      "method": "free-description",
+      "variant": 1,
+      "path": "examples/plan-6/assets/free-description/win-badge-1.svg",
+      "origin": "synthetic-fixture",
+      "profile": {
+        "format": "SVG",
+        "width": 64,
+        "height": 64,
+        "viewBox": "0 0 64 64",
+        "background": "transparent",
+        "requiredGroups": []
+      },
+      "styleRuleIds": [
+        "G1",
+        "G2"
+      ]
+    },
+    {
+      "briefId": "win-badge",
+      "subject": "Значок выигрыша",
+      "acceptance": "Пятиконечная звезда и две ленты читаются как единый значок без текста.",
+      "method": "free-description",
+      "variant": 2,
+      "path": "examples/plan-6/assets/free-description/win-badge-2.svg",
+      "origin": "synthetic-fixture",
+      "profile": {
+        "format": "SVG",
+        "width": 64,
+        "height": 64,
+        "viewBox": "0 0 64 64",
+        "background": "transparent",
+        "requiredGroups": []
+      },
+      "styleRuleIds": [
+        "G1",
+        "G2"
+      ]
+    }
+  ]
+}

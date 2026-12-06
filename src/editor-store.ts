@@ -1059,6 +1059,50 @@ export class EditorStore {
     }
   }
 
+  /**
+   * Добавляет производную версию ассета после локальной направленной правки.
+   * @param attemptId ID принятой попытки с исходным SVG.
+   * @param parentFilename Имя проверенного исходного SVG.
+   * @param parentSha256 SHA-256 исходных байтов.
+   * @param derivedAsset Метаданные сохранённой производной версии.
+   * @returns Попытка с обновлённым списком связанных файлов.
+   * @throws Ошибка, если исходник не совпадает с принятым результатом или попытка не завершена.
+   */
+  public appendDerivedExecutionAsset(
+    attemptId: string,
+    parentFilename: string,
+    parentSha256: string,
+    derivedAsset: Record<string, unknown>,
+  ): ExecutionAttempt {
+    this.database.exec("BEGIN IMMEDIATE");
+    try {
+      const current = this.getExecutionAttempt(attemptId);
+      if (!current || current.status !== "succeeded") throw new Error("Производную версию можно добавить только к принятой попытке");
+      const result = current.result && typeof current.result === "object" ? current.result as Record<string, unknown> : {};
+      const assets = Array.isArray(result.assets) ? result.assets as Array<Record<string, unknown>> : [];
+      const parent = assets.find(
+        /** Сверяет исходный SVG с байтами принятой попытки. */
+        (asset) => asset.filename === parentFilename && asset.sha256 === parentSha256 && asset.mimeType === "image/svg+xml",
+      );
+      if (!parent) throw new Error("Исходный SVG не совпадает с принятым результатом");
+      if (assets.some(
+        /** Не допускает повторное использование имени производного файла. */
+        (asset) => asset.filename === derivedAsset.filename,
+      )) throw new Error("Производная версия с таким именем уже существует");
+      const nextResult = { ...result, assets: [...assets, derivedAsset] };
+      this.database.prepare("UPDATE execution_attempts SET result_json=?, updated_at=? WHERE attempt_id=? AND status='succeeded'").run(
+        JSON.stringify(nextResult), new Date().toISOString(), attemptId,
+      );
+      const updated = this.getExecutionAttempt(attemptId);
+      if (!updated) throw new Error("Не удалось прочитать обновлённый результат");
+      this.database.exec("COMMIT");
+      return updated;
+    } catch (error) {
+      this.database.exec("ROLLBACK");
+      throw error;
+    }
+  }
+
   /** Возвращает все конфликтующие черновики для отображения в интерфейсе. */
   public listConflicts(styleId: string): EditorConflict[] {
     const rows = this.database.prepare(`

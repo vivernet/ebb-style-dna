@@ -116,6 +116,10 @@ export const runOpenAiAttempt = async (
 ): Promise<ExecutionAttempt> => {
   if (!store.isStudyExecutionRunnable(attempt.attemptId)) throw new Error("Попытка исследования не разрешена владельцем или заблокирована");
   const manifest = executionManifestSchema.parse(attempt.manifest);
+  if (manifest.expected.format === "image/svg+xml") {
+    store.updateExecutionAttempt(attempt.attemptId, "failed", { errorMessage: "OpenAI-адаптер не поддерживает SVG; выберите внешнего исполнителя" });
+    throw new Error("OpenAI-адаптер не поддерживает SVG; выберите внешнего исполнителя");
+  }
   const revision = store.getRevision(manifest.styleId, manifest.revision);
   if (!revision || revision.status !== "approved") throw new Error("Утверждённая редакция для попытки больше недоступна");
   await verifyExecutionInputs(manifest, revision, "openai", manifest.inputs[0]?.recipient, process.cwd());

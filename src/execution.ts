@@ -5,6 +5,7 @@ import { z } from "zod";
 import { EditorStore, type ExecutionAttempt, type ExecutionStatus } from "./editor-store.js";
 import { inspectRaster, validateRaster, type RasterMetrics } from "./image-assets.js";
 import { readReferenceCatalog } from "./reference-catalog.js";
+import { inspectSvg, type SvgMetrics } from "./svg-assets.js";
 
 /** Источник, который явно разрешено передавать получателю. */
 export const executionInputSchema = z.object({
@@ -21,6 +22,41 @@ export const executionInputSchema = z.object({
   /** Явное согласие на передачу. */
   transferAllowed: z.literal(true),
 });
+
+/** Ограничения ожидаемого растрового или векторного результата. */
+const executionExpectedSchema = z.object({
+  /** MIME-тип графического результата. */
+  format: z.enum(["image/png", "image/webp", "image/svg+xml"]),
+  /** Ожидаемая ширина холста или изображения. */
+  width: z.number().int().positive().optional(),
+  /** Ожидаемая высота холста или изображения. */
+  height: z.number().int().positive().optional(),
+  /** Требуется ли альфа-канал растровому результату. */
+  alpha: z.boolean().optional(),
+  /** Ожидаемый логический холст SVG. */
+  viewBox: z.string().regex(/^-?\d+(?:\.\d+)?[ ,]+-?\d+(?:\.\d+)?[ ,]+\d+(?:\.\d+)?[ ,]+\d+(?:\.\d+)?$/u).optional(),
+  /** Группы, обязательные для векторного результата. */
+  requiredGroups: z.array(z.string().regex(/^[\w.-]{1,120}$/u)).optional(),
+  /** Группа, видимая при первом открытии SVG. */
+  defaultVisibleGroup: z.string().regex(/^[\w.-]{1,120}$/u).optional(),
+}).strict().superRefine(
+  /** Проверяет согласованность полей ожидаемого результата. */
+  (expected, context) => {
+    const vectorFieldsPresent = expected.viewBox !== undefined || expected.requiredGroups !== undefined || expected.defaultVisibleGroup !== undefined;
+    if (expected.format === "image/svg+xml") {
+      if (!expected.width || !expected.height) context.addIssue({ code: "custom", path: ["width"], message: "SVG-профилю нужны ширина и высота холста" });
+      if (expected.alpha !== undefined) context.addIssue({ code: "custom", path: ["alpha"], message: "SVG не использует растровый alpha-профиль" });
+      if (expected.requiredGroups && new Set(expected.requiredGroups).size !== expected.requiredGroups.length) {
+        context.addIssue({ code: "custom", path: ["requiredGroups"], message: "Имена обязательных групп не должны повторяться" });
+      }
+      if (expected.defaultVisibleGroup && !expected.requiredGroups?.includes(expected.defaultVisibleGroup)) {
+        context.addIssue({ code: "custom", path: ["defaultVisibleGroup"], message: "Начальная группа должна входить в requiredGroups" });
+      }
+    } else if (vectorFieldsPresent) {
+      context.addIssue({ code: "custom", path: ["viewBox"], message: "Векторные поля допустимы только для SVG" });
+    }
+  },
+);
 
 /** Проверяемый манифест одного запуска. */
 export const executionManifestSchema = z.object({
@@ -45,16 +81,7 @@ export const executionManifestSchema = z.object({
   /** Только разрешённые для передачи визуальные входы. */
   inputs: z.array(executionInputSchema).default([]),
   /** Ожидаемые ограничения результата. */
-  expected: z.object({
-    /** Формат графического результата. */
-    format: z.enum(["image/png", "image/webp"]),
-    /** Ожидаемая ширина в пикселях. */
-    width: z.number().int().positive().optional(),
-    /** Ожидаемая высота в пикселях. */
-    height: z.number().int().positive().optional(),
-    /** Требуемое наличие альфа-канала. */
-    alpha: z.boolean().optional(),
-  }),
+  expected: executionExpectedSchema,
   /** Время создания манифеста. */
   createdAt: z.string().datetime(),
 });
@@ -75,14 +102,14 @@ export const executionResponseSchema = z.object({
   text: z.string().optional(),
   /** Графические результаты в формате брифа. */
   assets: z.array(z.object({
-    /** Безопасное имя PNG или WebP. */
-    filename: z.string().regex(/^[\w.-]+\.(?:png|webp)$/u),
+    /** Безопасное имя PNG, WebP или SVG. */
+    filename: z.string().regex(/^[\w.-]+\.(?:png|webp|svg)$/u),
     /** Байты результата в base64. */
     dataBase64: z.string().min(1),
     /** SHA-256 байтов результата. */
     sha256: z.string().regex(/^[a-f0-9]{64}$/u),
     /** MIME-тип файла. */
-    mimeType: z.enum(["image/png", "image/webp"]),
+    mimeType: z.enum(["image/png", "image/webp", "image/svg+xml"]),
   })).default([]),
   /** Исходные PNG-ответы, преобразованные в принятый формат. */
   sourceAssets: z.array(z.object({
@@ -137,7 +164,7 @@ export const executionResponseSchema = z.object({
   (value, context) => {
   const filenames = new Set<string>();
   for (const [index, asset] of value.assets.entries()) {
-    if (filenames.has(asset.filename)) context.addIssue({ code: "custom", path: ["assets", index, "filename"], message: "Имя PNG повторяется" });
+    if (filenames.has(asset.filename)) context.addIssue({ code: "custom", path: ["assets", index, "filename"], message: "Имя ассета повторяется" });
     filenames.add(asset.filename);
   }
   },
@@ -149,7 +176,7 @@ export type ExecutionManifest = z.infer<typeof executionManifestSchema>;
 export type ExecutionResponse = z.infer<typeof executionResponseSchema>;
 
 /** Сохранённое описание графического файла. */
-interface SavedRasterAsset {
+interface SavedExecutionAsset {
   /** Путь файла внутри каталога результатов. */
   path?: string;
   /** SHA-256 исходных байтов. */
@@ -157,7 +184,7 @@ interface SavedRasterAsset {
 }
 
 /** Сохранённая копия исходника для направленной правки. */
-interface SavedParentAsset extends SavedRasterAsset {
+interface SavedParentAsset extends SavedExecutionAsset {
   /** Безопасное имя исходного файла. */
   filename: string;
   /** MIME-тип оригинала. */
@@ -167,9 +194,9 @@ interface SavedParentAsset extends SavedRasterAsset {
 /** Результат попытки, прочитанный перед проверкой идемпотентности. */
 interface SavedExecutionResult {
   /** Ранее принятые файлы. */
-  assets?: SavedRasterAsset[];
+  assets?: SavedExecutionAsset[];
   /** Оригинальные файлы до локального преобразования. */
-  sourceAssets?: SavedRasterAsset[];
+  sourceAssets?: SavedExecutionAsset[];
   /** Исходный зарегистрированный файл, если результат создан правкой. */
   parentAsset?: SavedParentAsset;
 }
@@ -198,6 +225,29 @@ interface PendingRasterAsset {
   bytes: Buffer;
 }
 
+/** Проверенный SVG и его структурные метрики перед записью. */
+interface PendingSvgAsset {
+  /** Безопасное имя файла внутри каталога попытки. */
+  filename: string;
+  /** Полный путь к файлу в каталоге данных. */
+  path: string;
+  /** SHA-256 исходных байтов. */
+  sha256: string;
+  /** Фактическая ширина холста. */
+  width: number;
+  /** Фактическая высота холста. */
+  height: number;
+  /** MIME-тип векторного файла. */
+  mimeType: "image/svg+xml";
+  /** Структурные метрики проверенного SVG. */
+  svgMetrics: SvgMetrics;
+  /** Байты исходного файла без преобразования. */
+  bytes: Buffer;
+}
+
+/** Проверенный графический файл в любом поддерживаемом формате. */
+type PendingExecutionAsset = PendingRasterAsset | PendingSvgAsset;
+
 /** Проекция файла без бинарных данных для базы и API. */
 interface PublicRasterAsset {
   /** Имя файла. */
@@ -220,16 +270,37 @@ interface PublicRasterAsset {
   rasterMetrics: RasterMetrics;
 }
 
+/** Публичные метаданные сохранённого векторного файла. */
+interface PublicSvgAsset {
+  /** Имя файла. */
+  filename: string;
+  /** Полный путь в каталоге данных. */
+  path: string;
+  /** SHA-256 исходных байтов. */
+  sha256: string;
+  /** Ширина холста. */
+  width: number;
+  /** Высота холста. */
+  height: number;
+  /** MIME-тип результата. */
+  mimeType: "image/svg+xml";
+  /** Проверенные XML-метрики. */
+  svgMetrics: SvgMetrics;
+}
+
+/** Публичная проекция принятого графического файла. */
+type PublicExecutionAsset = PublicRasterAsset | PublicSvgAsset;
+
 /** Необработанный графический файл из конверта ответа. */
 interface ExecutionResponseAssetInput {
-  /** Безопасное имя PNG или WebP. */
+  /** Безопасное имя PNG, WebP или SVG. */
   filename: string;
   /** Байты файла в base64. */
   dataBase64: string;
   /** Заявленный SHA-256 исходных байтов. */
   sha256: string;
   /** Заявленный MIME-тип файла. */
-  mimeType: "image/png" | "image/jpeg" | "image/webp";
+  mimeType: "image/png" | "image/jpeg" | "image/webp" | "image/svg+xml";
 }
 
 /** Вычисляет SHA-256 строки или буфера. */
@@ -353,6 +424,12 @@ export const importExecutionResponse = async (
   if (attempt.mode === "agent" && response.provider === "openai:responses") {
     throw new Error("Ответ Responses API нельзя импортировать как результат внешнего агента");
   }
+  if (attempt.mode === "openai" && response.assets.some(
+    /** Проверяет, что raster-адаптер не принимает SVG-ответ. */
+    (asset) => asset.mimeType === "image/svg+xml",
+  )) {
+    throw new Error("Адаптер OpenAI поддерживает только PNG и WebP, но не SVG");
+  }
   const responseHash = sha256(canonicalJson(response));
   if (attempt.status === "succeeded" && attempt.responseSha256 !== responseHash) throw new Error("Для этой попытки уже принят другой ответ");
   if (attempt.status === "succeeded" && attempt.responseSha256 === responseHash) {
@@ -386,7 +463,7 @@ export const importExecutionResponse = async (
   const prepareAsset = async (
     asset: ExecutionResponseAssetInput,
     source = false,
-  ): Promise<PendingRasterAsset> => {
+  ): Promise<PendingExecutionAsset> => {
     const bytes = Buffer.from(asset.dataBase64, "base64");
     if (sha256(bytes) !== asset.sha256) throw new Error(`SHA-256 файла ${asset.filename} не совпадает`);
     if (filenames.has(asset.filename)) throw new Error(`Имя файла ${asset.filename} повторяется в ответе`);
@@ -394,9 +471,27 @@ export const importExecutionResponse = async (
       ? asset.filename.endsWith(".png")
       : asset.mimeType === "image/jpeg"
         ? /\.jpe?g$/u.test(asset.filename)
-        : asset.filename.endsWith(".webp");
+        : asset.mimeType === "image/webp"
+          ? asset.filename.endsWith(".webp")
+          : asset.filename.endsWith(".svg");
     if (!extensionMatchesMime) throw new Error(`Расширение файла ${asset.filename} не совпадает с MIME-типом ${asset.mimeType}`);
     filenames.add(asset.filename);
+    if (asset.mimeType === "image/svg+xml") {
+      if (source || manifest.expected.format !== "image/svg+xml" || manifest.expected.width === undefined || manifest.expected.height === undefined) {
+        throw new Error("SVG допустим только как результат задания с полным векторным профилем");
+      }
+      const svgMetrics = inspectSvg(bytes, {
+        width: manifest.expected.width,
+        height: manifest.expected.height,
+        ...(manifest.expected.viewBox ? { viewBox: manifest.expected.viewBox } : {}),
+        ...(manifest.expected.requiredGroups ? { requiredGroups: manifest.expected.requiredGroups } : {}),
+        ...(manifest.expected.defaultVisibleGroup ? { defaultVisibleGroup: manifest.expected.defaultVisibleGroup } : {}),
+      });
+      return {
+        filename: asset.filename, path: resolve(directory, asset.filename), sha256: asset.sha256,
+        width: svgMetrics.width, height: svgMetrics.height, mimeType: "image/svg+xml", svgMetrics, bytes,
+      };
+    }
     const metrics = await (source || manifest.expected.width === undefined || manifest.expected.height === undefined
       ? inspectRaster(bytes)
       : validateRaster(bytes, {
@@ -480,11 +575,12 @@ export const importExecutionResponse = async (
       if (sha256(saved) !== asset.sha256) throw new Error(`В каталоге результата уже есть другой файл ${asset.filename}`);
     }
   }
-  const publicAssets: PublicRasterAsset[] = assets.map(function omitBinaryBytes(asset) {
+  const publicAssets: PublicExecutionAsset[] = assets.map(function omitBinaryBytes(asset) {
     const { bytes: _bytes, ...metadata } = asset;
     return metadata;
   });
   const publicSourceAssets: PublicRasterAsset[] = sourceAssets.map(function omitSourceBytes(asset) {
+    if (asset.mimeType === "image/svg+xml") throw new Error("SVG не может быть исходным raster-файлом направленной правки");
     const { bytes: _bytes, ...metadata } = asset;
     return metadata;
   });

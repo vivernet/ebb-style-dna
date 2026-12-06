@@ -78,7 +78,10 @@
         "format": "SVG",
         "width": 64,
         "height": 64,
-        "background": "transparent"
+        "background": "transparent",
+        "viewBox": "0 0 64 64",
+        "requiredGroups": ["sound-on", "sound-off"],
+        "defaultVisibleGroup": "sound-on"
       }
     }
   ]

@@ -1,0 +1,806 @@
+{
+  "schemaVersion": 1,
+  "title": "Plan-6 SVG: техническая и визуальная оценка",
+  "reviewedAt": "2026-12-07",
+  "sampleStatus": "Учебные вручную подготовленные фикстуры; не являются внешними генерациями или доказательством сравнения исполнителей.",
+  "method": "Техническая проверка inspectSvg и визуальный просмотр локального SVG-рендера при размере 64×64 и увеличении 400%; группы sound-on/sound-off просмотрены отдельно.",
+  "totals": {
+    "files": 16,
+    "technicalPass": 16,
+    "visualReviewed": 16
+  },
+  "files": [
+    {
+      "path": "examples/plan-6/assets/passport/sound-1.svg",
+      "briefId": "sound",
+      "method": "passport",
+      "variant": 1,
+      "mimeType": "image/svg+xml",
+      "sha256": "469e15101cfc92d261de788e633a6a33541219f129ba7e48b70b60b6d8dcfabf",
+      "byteLength": 1199,
+      "technical": {
+        "xml": "pass",
+        "canvas": {
+          "width": 64,
+          "height": 64
+        },
+        "viewBox": "0 0 64 64",
+        "uniqueIds": "pass",
+        "idCount": 11,
+        "requiredGroups": [
+          "sound-on",
+          "sound-off"
+        ],
+        "groups": [
+          "sound-on",
+          "sound-off"
+        ],
+        "security": {
+          "dtd": "absent",
+          "activeContent": "absent",
+          "externalResources": "absent",
+          "embeddedRaster": "absent"
+        },
+        "status": "pass"
+      },
+      "visual": {
+        "previewScales": [
+          "64×64",
+          "256×256 (400%)"
+        ],
+        "readability": "pass",
+        "briefMatch": "Кнопка, динамик и знак mute различимы при 64×64 и 400%; рамка и блик совпадают в двух состояниях.",
+        "styleRules": {
+          "G1": {
+            "status": "match",
+            "note": "Светлый блик расположен сверху слева, холодная тень — снизу справа."
+          },
+          "G2": {
+            "status": "match",
+            "note": "Матовая золотистая поверхность, две тональные ступени и тёплая светлая кромка."
+          },
+          "U1": {
+            "status": "match",
+            "note": "Геометрия состояний различается; рамка и толщина обводки сохранены."
+          }
+        },
+        "conditionComparison": "Оба варианта просмотрены независимо; методы паспорта и свободного описания сохранены раздельно."
+      }
+    },
+    {
+      "path": "examples/plan-6/assets/passport/sound-2.svg",
+      "briefId": "sound",
+      "method": "passport",
+      "variant": 2,
+      "mimeType": "image/svg+xml",
+      "sha256": "27fe33d85c9d1c338e1997aa040bb9bbf6e54a787454135cf97857e13385e343",
+      "byteLength": 1199,
+      "technical": {
+        "xml": "pass",
+        "canvas": {
+          "width": 64,
+          "height": 64
+        },
+        "viewBox": "0 0 64 64",
+        "uniqueIds": "pass",
+        "idCount": 11,
+        "requiredGroups": [
+          "sound-on",
+          "sound-off"
+        ],
+        "groups": [
+          "sound-on",
+          "sound-off"
+        ],
+        "security": {
+          "dtd": "absent",
+          "activeContent": "absent",
+          "externalResources": "absent",
+          "embeddedRaster": "absent"
+        },
+        "status": "pass"
+      },
+      "visual": {
+        "previewScales": [
+          "64×64",
+          "256×256 (400%)"
+        ],
+        "readability": "pass",
+        "briefMatch": "Кнопка, динамик и знак mute различимы при 64×64 и 400%; рамка и блик совпадают в двух состояниях.",
+        "styleRules": {
+          "G1": {
+            "status": "match",
+            "note": "Светлый блик расположен сверху слева, холодная тень — снизу справа."
+          },
+          "G2": {
+            "status": "match",
+            "note": "Матовая золотистая поверхность, две тональные ступени и тёплая светлая кромка."
+          },
+          "U1": {
+            "status": "match",
+            "note": "Геометрия состояний различается; рамка и толщина обводки сохранены."
+          }
+        },
+        "conditionComparison": "Оба варианта просмотрены независимо; методы паспорта и свободного описания сохранены раздельно."
+      }
+    },
+    {
+      "path": "examples/plan-6/assets/passport/spin-1.svg",
+      "briefId": "spin",
+      "method": "passport",
+      "variant": 1,
+      "mimeType": "image/svg+xml",
+      "sha256": "ccef59640f545538db4eaa36e847783fe5d1d9d72cb404bc8e6f294c364c2f06",
+      "byteLength": 639,
+      "technical": {
+        "xml": "pass",
+        "canvas": {
+          "width": 64,
+          "height": 64
+        },
+        "viewBox": "0 0 64 64",
+        "uniqueIds": "pass",
+        "idCount": 5,
+        "requiredGroups": [],
+        "groups": [],
+        "security": {
+          "dtd": "absent",
+          "activeContent": "absent",
+          "externalResources": "absent",
+          "embeddedRaster": "absent"
+        },
+        "status": "pass"
+      },
+      "visual": {
+        "previewScales": [
+          "64×64",
+          "256×256 (400%)"
+        ],
+        "readability": "pass",
+        "briefMatch": "Кольцевая стрелка, разрыв и наконечник различимы при 64×64 и 400%.",
+        "styleRules": {
+          "G1": {
+            "status": "match",
+            "note": "Светлый блик расположен сверху слева, холодная тень — снизу справа."
+          },
+          "G2": {
+            "status": "match",
+            "note": "Матовая золотистая поверхность, две тональные ступени и тёплая светлая кромка."
+          }
+        },
+        "conditionComparison": "Оба варианта просмотрены независимо; методы паспорта и свободного описания сохранены раздельно."
+      }
+    },
+    {
+      "path": "examples/plan-6/assets/passport/spin-2.svg",
+      "briefId": "spin",
+      "method": "passport",
+      "variant": 2,
+      "mimeType": "image/svg+xml",
+      "sha256": "b0bab04fc598abc20d378dc123cd1d4aa6d3328655f7d30ef3c1b9d9d42d59bd",
+      "byteLength": 639,
+      "technical": {
+        "xml": "pass",
+        "canvas": {
+          "width": 64,
+          "height": 64
+        },
+        "viewBox": "0 0 64 64",
+        "uniqueIds": "pass",
+        "idCount": 5,
+        "requiredGroups": [],
+        "groups": [],
+        "security": {
+          "dtd": "absent",
+          "activeContent": "absent",
+          "externalResources": "absent",
+          "embeddedRaster": "absent"
+        },
+        "status": "pass"
+      },
+      "visual": {
+        "previewScales": [
+          "64×64",
+          "256×256 (400%)"
+        ],
+        "readability": "pass",
+        "briefMatch": "Кольцевая стрелка, разрыв и наконечник различимы при 64×64 и 400%.",
+        "styleRules": {
+          "G1": {
+            "status": "match",
+            "note": "Светлый блик расположен сверху слева, холодная тень — снизу справа."
+          },
+          "G2": {
+            "status": "match",
+            "note": "Матовая золотистая поверхность, две тональные ступени и тёплая светлая кромка."
+          }
+        },
+        "conditionComparison": "Оба варианта просмотрены независимо; методы паспорта и свободного описания сохранены раздельно."
+      }
+    },
+    {
+      "path": "examples/plan-6/assets/passport/help-1.svg",
+      "briefId": "help",
+      "method": "passport",
+      "variant": 1,
+      "mimeType": "image/svg+xml",
+      "sha256": "73286bdd1fe6ba477b05fb9e054c1e966e270bd47813cf9f8bda009150fa0957",
+      "byteLength": 543,
+      "technical": {
+        "xml": "pass",
+        "canvas": {
+          "width": 64,
+          "height": 64
+        },
+        "viewBox": "0 0 64 64",
+        "uniqueIds": "pass",
+        "idCount": 4,
+        "requiredGroups": [],
+        "groups": [],
+        "security": {
+          "dtd": "absent",
+          "activeContent": "absent",
+          "externalResources": "absent",
+          "embeddedRaster": "absent"
+        },
+        "status": "pass"
+      },
+      "visual": {
+        "previewScales": [
+          "64×64",
+          "256×256 (400%)"
+        ],
+        "readability": "pass",
+        "briefMatch": "Знак вопроса и отдельная точка различимы внутри круглой кнопки при 64×64 и 400%.",
+        "styleRules": {
+          "G1": {
+            "status": "match",
+            "note": "Светлый блик расположен сверху слева, холодная тень — снизу справа."
+          },
+          "G2": {
+            "status": "match",
+            "note": "Матовая золотистая поверхность, две тональные ступени и тёплая светлая кромка."
+          }
+        },
+        "conditionComparison": "Оба варианта просмотрены независимо; методы паспорта и свободного описания сохранены раздельно."
+      }
+    },
+    {
+      "path": "examples/plan-6/assets/passport/help-2.svg",
+      "briefId": "help",
+      "method": "passport",
+      "variant": 2,
+      "mimeType": "image/svg+xml",
+      "sha256": "a78cba79ca38b9fcbe48592b40d479ab736782b6a6e2daa4a5491b2297e401a5",
+      "byteLength": 543,
+      "technical": {
+        "xml": "pass",
+        "canvas": {
+          "width": 64,
+          "height": 64
+        },
+        "viewBox": "0 0 64 64",
+        "uniqueIds": "pass",
+        "idCount": 4,
+        "requiredGroups": [],
+        "groups": [],
+        "security": {
+          "dtd": "absent",
+          "activeContent": "absent",
+          "externalResources": "absent",
+          "embeddedRaster": "absent"
+        },
+        "status": "pass"
+      },
+      "visual": {
+        "previewScales": [
+          "64×64",
+          "256×256 (400%)"
+        ],
+        "readability": "pass",
+        "briefMatch": "Знак вопроса и отдельная точка различимы внутри круглой кнопки при 64×64 и 400%.",
+        "styleRules": {
+          "G1": {
+            "status": "match",
+            "note": "Светлый блик расположен сверху слева, холодная тень — снизу справа."
+          },
+          "G2": {
+            "status": "match",
+            "note": "Матовая золотистая поверхность, две тональные ступени и тёплая светлая кромка."
+          }
+        },
+        "conditionComparison": "Оба варианта просмотрены независимо; методы паспорта и свободного описания сохранены раздельно."
+      }
+    },
+    {
+      "path": "examples/plan-6/assets/passport/win-badge-1.svg",
+      "briefId": "win-badge",
+      "method": "passport",
+      "variant": 1,
+      "mimeType": "image/svg+xml",
+      "sha256": "c739791b6deaccf88e2b5e51d0d81f66dce4f97bf259b5c21b57a4e511ef6091",
+      "byteLength": 722,
+      "technical": {
+        "xml": "pass",
+        "canvas": {
+          "width": 64,
+          "height": 64
+        },
+        "viewBox": "0 0 64 64",
+        "uniqueIds": "pass",
+        "idCount": 5,
+        "requiredGroups": [],
+        "groups": [],
+        "security": {
+          "dtd": "absent",
+          "activeContent": "absent",
+          "externalResources": "absent",
+          "embeddedRaster": "absent"
+        },
+        "status": "pass"
+      },
+      "visual": {
+        "previewScales": [
+          "64×64",
+          "256×256 (400%)"
+        ],
+        "readability": "pass",
+        "briefMatch": "Пятиконечная звезда и две ленты читаются как единый значок без текста при 64×64 и 400%.",
+        "styleRules": {
+          "G1": {
+            "status": "match",
+            "note": "Светлый блик расположен сверху слева, холодная тень — снизу справа."
+          },
+          "G2": {
+            "status": "match",
+            "note": "Матовая золотистая поверхность, две тональные ступени и тёплая светлая кромка."
+          }
+        },
+        "conditionComparison": "Оба варианта просмотрены независимо; методы паспорта и свободного описания сохранены раздельно."
+      }
+    },
+    {
+      "path": "examples/plan-6/assets/passport/win-badge-2.svg",
+      "briefId": "win-badge",
+      "method": "passport",
+      "variant": 2,
+      "mimeType": "image/svg+xml",
+      "sha256": "40a39ebde141bd8f5260f2336ac91c1bf99d95c0ea2defd85babe126aee440e1",
+      "byteLength": 722,
+      "technical": {
+        "xml": "pass",
+        "canvas": {
+          "width": 64,
+          "height": 64
+        },
+        "viewBox": "0 0 64 64",
+        "uniqueIds": "pass",
+        "idCount": 5,
+        "requiredGroups": [],
+        "groups": [],
+        "security": {
+          "dtd": "absent",
+          "activeContent": "absent",
+          "externalResources": "absent",
+          "embeddedRaster": "absent"
+        },
+        "status": "pass"
+      },
+      "visual": {
+        "previewScales": [
+          "64×64",
+          "256×256 (400%)"
+        ],
+        "readability": "pass",
+        "briefMatch": "Пятиконечная звезда и две ленты читаются как единый значок без текста при 64×64 и 400%.",
+        "styleRules": {
+          "G1": {
+            "status": "match",
+            "note": "Светлый блик расположен сверху слева, холодная тень — снизу справа."
+          },
+          "G2": {
+            "status": "match",
+            "note": "Матовая золотистая поверхность, две тональные ступени и тёплая светлая кромка."
+          }
+        },
+        "conditionComparison": "Оба варианта просмотрены независимо; методы паспорта и свободного описания сохранены раздельно."
+      }
+    },
+    {
+      "path": "examples/plan-6/assets/free-description/sound-1.svg",
+      "briefId": "sound",
+      "method": "free-description",
+      "variant": 1,
+      "mimeType": "image/svg+xml",
+      "sha256": "469e15101cfc92d261de788e633a6a33541219f129ba7e48b70b60b6d8dcfabf",
+      "byteLength": 1199,
+      "technical": {
+        "xml": "pass",
+        "canvas": {
+          "width": 64,
+          "height": 64
+        },
+        "viewBox": "0 0 64 64",
+        "uniqueIds": "pass",
+        "idCount": 11,
+        "requiredGroups": [
+          "sound-on",
+          "sound-off"
+        ],
+        "groups": [
+          "sound-on",
+          "sound-off"
+        ],
+        "security": {
+          "dtd": "absent",
+          "activeContent": "absent",
+          "externalResources": "absent",
+          "embeddedRaster": "absent"
+        },
+        "status": "pass"
+      },
+      "visual": {
+        "previewScales": [
+          "64×64",
+          "256×256 (400%)"
+        ],
+        "readability": "pass",
+        "briefMatch": "Кнопка, динамик и знак mute различимы при 64×64 и 400%; рамка и блик совпадают в двух состояниях.",
+        "styleRules": {
+          "G1": {
+            "status": "match",
+            "note": "Светлый блик расположен сверху слева, холодная тень — снизу справа."
+          },
+          "G2": {
+            "status": "match",
+            "note": "Матовая золотистая поверхность, две тональные ступени и тёплая светлая кромка."
+          },
+          "U1": {
+            "status": "match",
+            "note": "Геометрия состояний различается; рамка и толщина обводки сохранены."
+          }
+        },
+        "conditionComparison": "Оба варианта просмотрены независимо; методы паспорта и свободного описания сохранены раздельно."
+      }
+    },
+    {
+      "path": "examples/plan-6/assets/free-description/sound-2.svg",
+      "briefId": "sound",
+      "method": "free-description",
+      "variant": 2,
+      "mimeType": "image/svg+xml",
+      "sha256": "27fe33d85c9d1c338e1997aa040bb9bbf6e54a787454135cf97857e13385e343",
+      "byteLength": 1199,
+      "technical": {
+        "xml": "pass",
+        "canvas": {
+          "width": 64,
+          "height": 64
+        },
+        "viewBox": "0 0 64 64",
+        "uniqueIds": "pass",
+        "idCount": 11,
+        "requiredGroups": [
+          "sound-on",
+          "sound-off"
+        ],
+        "groups": [
+          "sound-on",
+          "sound-off"
+        ],
+        "security": {
+          "dtd": "absent",
+          "activeContent": "absent",
+          "externalResources": "absent",
+          "embeddedRaster": "absent"
+        },
+        "status": "pass"
+      },
+      "visual": {
+        "previewScales": [
+          "64×64",
+          "256×256 (400%)"
+        ],
+        "readability": "pass",
+        "briefMatch": "Кнопка, динамик и знак mute различимы при 64×64 и 400%; рамка и блик совпадают в двух состояниях.",
+        "styleRules": {
+          "G1": {
+            "status": "match",
+            "note": "Светлый блик расположен сверху слева, холодная тень — снизу справа."
+          },
+          "G2": {
+            "status": "match",
+            "note": "Матовая золотистая поверхность, две тональные ступени и тёплая светлая кромка."
+          },
+          "U1": {
+            "status": "match",
+            "note": "Геометрия состояний различается; рамка и толщина обводки сохранены."
+          }
+        },
+        "conditionComparison": "Оба варианта просмотрены независимо; методы паспорта и свободного описания сохранены раздельно."
+      }
+    },
+    {
+      "path": "examples/plan-6/assets/free-description/spin-1.svg",
+      "briefId": "spin",
+      "method": "free-description",
+      "variant": 1,
+      "mimeType": "image/svg+xml",
+      "sha256": "ccef59640f545538db4eaa36e847783fe5d1d9d72cb404bc8e6f294c364c2f06",
+      "byteLength": 639,
+      "technical": {
+        "xml": "pass",
+        "canvas": {
+          "width": 64,
+          "height": 64
+        },
+        "viewBox": "0 0 64 64",
+        "uniqueIds": "pass",
+        "idCount": 5,
+        "requiredGroups": [],
+        "groups": [],
+        "security": {
+          "dtd": "absent",
+          "activeContent": "absent",
+          "externalResources": "absent",
+          "embeddedRaster": "absent"
+        },
+        "status": "pass"
+      },
+      "visual": {
+        "previewScales": [
+          "64×64",
+          "256×256 (400%)"
+        ],
+        "readability": "pass",
+        "briefMatch": "Кольцевая стрелка, разрыв и наконечник различимы при 64×64 и 400%.",
+        "styleRules": {
+          "G1": {
+            "status": "match",
+            "note": "Светлый блик расположен сверху слева, холодная тень — снизу справа."
+          },
+          "G2": {
+            "status": "match",
+            "note": "Матовая золотистая поверхность, две тональные ступени и тёплая светлая кромка."
+          }
+        },
+        "conditionComparison": "Оба варианта просмотрены независимо; методы паспорта и свободного описания сохранены раздельно."
+      }
+    },
+    {
+      "path": "examples/plan-6/assets/free-description/spin-2.svg",
+      "briefId": "spin",
+      "method": "free-description",
+      "variant": 2,
+      "mimeType": "image/svg+xml",
+      "sha256": "b0bab04fc598abc20d378dc123cd1d4aa6d3328655f7d30ef3c1b9d9d42d59bd",
+      "byteLength": 639,
+      "technical": {
+        "xml": "pass",
+        "canvas": {
+          "width": 64,
+          "height": 64
+        },
+        "viewBox": "0 0 64 64",
+        "uniqueIds": "pass",
+        "idCount": 5,
+        "requiredGroups": [],
+        "groups": [],
+        "security": {
+          "dtd": "absent",
+          "activeContent": "absent",
+          "externalResources": "absent",
+          "embeddedRaster": "absent"
+        },
+        "status": "pass"
+      },
+      "visual": {
+        "previewScales": [
+          "64×64",
+          "256×256 (400%)"
+        ],
+        "readability": "pass",
+        "briefMatch": "Кольцевая стрелка, разрыв и наконечник различимы при 64×64 и 400%.",
+        "styleRules": {
+          "G1": {
+            "status": "match",
+            "note": "Светлый блик расположен сверху слева, холодная тень — снизу справа."
+          },
+          "G2": {
+            "status": "match",
+            "note": "Матовая золотистая поверхность, две тональные ступени и тёплая светлая кромка."
+          }
+        },
+        "conditionComparison": "Оба варианта просмотрены независимо; методы паспорта и свободного описания сохранены раздельно."
+      }
+    },
+    {
+      "path": "examples/plan-6/assets/free-description/help-1.svg",
+      "briefId": "help",
+      "method": "free-description",
+      "variant": 1,
+      "mimeType": "image/svg+xml",
+      "sha256": "73286bdd1fe6ba477b05fb9e054c1e966e270bd47813cf9f8bda009150fa0957",
+      "byteLength": 543,
+      "technical": {
+        "xml": "pass",
+        "canvas": {
+          "width": 64,
+          "height": 64
+        },
+        "viewBox": "0 0 64 64",
+        "uniqueIds": "pass",
+        "idCount": 4,
+        "requiredGroups": [],
+        "groups": [],
+        "security": {
+          "dtd": "absent",
+          "activeContent": "absent",
+          "externalResources": "absent",
+          "embeddedRaster": "absent"
+        },
+        "status": "pass"
+      },
+      "visual": {
+        "previewScales": [
+          "64×64",
+          "256×256 (400%)"
+        ],
+        "readability": "pass",
+        "briefMatch": "Знак вопроса и отдельная точка различимы внутри круглой кнопки при 64×64 и 400%.",
+        "styleRules": {
+          "G1": {
+            "status": "match",
+            "note": "Светлый блик расположен сверху слева, холодная тень — снизу справа."
+          },
+          "G2": {
+            "status": "match",
+            "note": "Матовая золотистая поверхность, две тональные ступени и тёплая светлая кромка."
+          }
+        },
+        "conditionComparison": "Оба варианта просмотрены независимо; методы паспорта и свободного описания сохранены раздельно."
+      }
+    },
+    {
+      "path": "examples/plan-6/assets/free-description/help-2.svg",
+      "briefId": "help",
+      "method": "free-description",
+      "variant": 2,
+      "mimeType": "image/svg+xml",
+      "sha256": "a78cba79ca38b9fcbe48592b40d479ab736782b6a6e2daa4a5491b2297e401a5",
+      "byteLength": 543,
+      "technical": {
+        "xml": "pass",
+        "canvas": {
+          "width": 64,
+          "height": 64
+        },
+        "viewBox": "0 0 64 64",
+        "uniqueIds": "pass",
+        "idCount": 4,
+        "requiredGroups": [],
+        "groups": [],
+        "security": {
+          "dtd": "absent",
+          "activeContent": "absent",
+          "externalResources": "absent",
+          "embeddedRaster": "absent"
+        },
+        "status": "pass"
+      },
+      "visual": {
+        "previewScales": [
+          "64×64",
+          "256×256 (400%)"
+        ],
+        "readability": "pass",
+        "briefMatch": "Знак вопроса и отдельная точка различимы внутри круглой кнопки при 64×64 и 400%.",
+        "styleRules": {
+          "G1": {
+            "status": "match",
+            "note": "Светлый блик расположен сверху слева, холодная тень — снизу справа."
+          },
+          "G2": {
+            "status": "match",
+            "note": "Матовая золотистая поверхность, две тональные ступени и тёплая светлая кромка."
+          }
+        },
+        "conditionComparison": "Оба варианта просмотрены независимо; методы паспорта и свободного описания сохранены раздельно."
+      }
+    },
+    {
+      "path": "examples/plan-6/assets/free-description/win-badge-1.svg",
+      "briefId": "win-badge",
+      "method": "free-description",
+      "variant": 1,
+      "mimeType": "image/svg+xml",
+      "sha256": "c739791b6deaccf88e2b5e51d0d81f66dce4f97bf259b5c21b57a4e511ef6091",
+      "byteLength": 722,
+      "technical": {
+        "xml": "pass",
+        "canvas": {
+          "width": 64,
+          "height": 64
+        },
+        "viewBox": "0 0 64 64",
+        "uniqueIds": "pass",
+        "idCount": 5,
+        "requiredGroups": [],
+        "groups": [],
+        "security": {
+          "dtd": "absent",
+          "activeContent": "absent",
+          "externalResources": "absent",
+          "embeddedRaster": "absent"
+        },
+        "status": "pass"
+      },
+      "visual": {
+        "previewScales": [
+          "64×64",
+          "256×256 (400%)"
+        ],
+        "readability": "pass",
+        "briefMatch": "Пятиконечная звезда и две ленты читаются как единый значок без текста при 64×64 и 400%.",
+        "styleRules": {
+          "G1": {
+            "status": "match",
+            "note": "Светлый блик расположен сверху слева, холодная тень — снизу справа."
+          },
+          "G2": {
+            "status": "match",
+            "note": "Матовая золотистая поверхность, две тональные ступени и тёплая светлая кромка."
+          }
+        },
+        "conditionComparison": "Оба варианта просмотрены независимо; методы паспорта и свободного описания сохранены раздельно."
+      }
+    },
+    {
+      "path": "examples/plan-6/assets/free-description/win-badge-2.svg",
+      "briefId": "win-badge",
+      "method": "free-description",
+      "variant": 2,
+      "mimeType": "image/svg+xml",
+      "sha256": "40a39ebde141bd8f5260f2336ac91c1bf99d95c0ea2defd85babe126aee440e1",
+      "byteLength": 722,
+      "technical": {
+        "xml": "pass",
+        "canvas": {
+          "width": 64,
+          "height": 64
+        },
+        "viewBox": "0 0 64 64",
+        "uniqueIds": "pass",
+        "idCount": 5,
+        "requiredGroups": [],
+        "groups": [],
+        "security": {
+          "dtd": "absent",
+          "activeContent": "absent",
+          "externalResources": "absent",
+          "embeddedRaster": "absent"
+        },
+        "status": "pass"
+      },
+      "visual": {
+        "previewScales": [
+          "64×64",
+          "256×256 (400%)"
+        ],
+        "readability": "pass",
+        "briefMatch": "Пятиконечная звезда и две ленты читаются как единый значок без текста при 64×64 и 400%.",
+        "styleRules": {
+          "G1": {
+            "status": "match",
+            "note": "Светлый блик расположен сверху слева, холодная тень — снизу справа."
+          },
+          "G2": {
+            "status": "match",
+            "note": "Матовая золотистая поверхность, две тональные ступени и тёплая светлая кромка."
+          }
+        },
+        "conditionComparison": "Оба варианта просмотрены независимо; методы паспорта и свободного описания сохранены раздельно."
+      }
+    }
+  ]
+}

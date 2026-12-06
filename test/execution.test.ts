@@ -190,7 +190,7 @@ describe("очередь исполнения plan-4", () => {
     try {
       const page = await fetch(origin);
       const html = await page.text();
-      const token = html.match(/const token = "([a-f0-9]+)";/u)?.[1];
+      let token = html.match(/const token = "([a-f0-9]+)";/u)?.[1];
       if (!token) throw new Error("Локальная сессия не выдала токен");
       const call = async (path: string, method = "GET", body?: unknown) => fetch(`${origin}${path}`, {
         method,
@@ -220,6 +220,96 @@ describe("очередь исполнения plan-4", () => {
       const result = await call(`/api/executions/${job.attempt.attemptId}/assets/http-result.png`);
       expect(result.headers.get("content-type")).toBe("image/png");
       expect(Buffer.from(await result.arrayBuffer())).toEqual(png);
+    } finally {
+      await server.close();
+    }
+  });
+
+  it("импортирует SVG, показывает группы и сохраняет перекраску отдельной версией", async () => {
+    const dataDirectory = await mkdtemp(join(tmpdir(), "ebb-plan6-svg-http-"));
+    temporaryDirectories.push(dataDirectory);
+    const styleId = `plan6-svg-${randomUUID()}`;
+    const passport = stylePassportSchema.parse({ ...sample, styleId });
+    const store = new EditorStore(dataDirectory);
+    const created = store.createStyle(styleId, passport);
+    store.approveRevision(styleId, created.revision, created.version);
+    store.close();
+    const reservation = createServer();
+    await new Promise<void>((resolve) => reservation.listen(0, "127.0.0.1", resolve));
+    const address = reservation.address();
+    if (!address || typeof address === "string") throw new Error("Не удалось выбрать тестовый порт");
+    const port = address.port;
+    await new Promise<void>((resolve, reject) => reservation.close((error) => error ? reject(error) : resolve()));
+    let server = await startEditorServer({ dataDirectory, port });
+    const origin = `http://127.0.0.1:${port}`;
+    try {
+      const page = await fetch(origin);
+      const html = await page.text();
+      let token = html.match(/const token = "([a-f0-9]+)";/u)?.[1];
+      if (!token) throw new Error("Локальная сессия не выдала токен");
+      const call = async (path: string, method = "GET", body?: unknown) => fetch(`${origin}${path}`, {
+        method,
+        headers: { origin, "x-ebb-token": token, ...(body ? { "content-type": "application/json" } : {}) },
+        ...(body ? { body: JSON.stringify(body) } : {}),
+      });
+      const directVector = await call(`/api/styles/${encodeURIComponent(styleId)}/jobs`, "POST", {
+        revision: 1, briefId: "sound", mode: "openai",
+      });
+      expect(directVector.status).toBe(400);
+      expect((await directVector.json()).error).toContain("выберите внешнего исполнителя");
+      const jobResponse = await call(`/api/styles/${encodeURIComponent(styleId)}/jobs`, "POST", {
+        revision: 1, briefId: "sound", mode: "agent",
+      });
+      expect(jobResponse.status).toBe(201);
+      const job = await jobResponse.json() as { job: { id: string }; attempt: { attemptId: string }; manifest: Record<string, unknown> };
+      await call(`/api/executions/${job.attempt.attemptId}/start`, "POST", {});
+      const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64"><g id="sound-on"><path id="speaker" fill="#234567" d="M8 24h12v16H8z"/></g><g id="sound-off" display="none"><path id="mute" stroke="#345678" d="M8 24h12v16H8z"/></g></svg>', "utf8");
+      const maliciousSvg = Buffer.from('<!DOCTYPE svg [<!ENTITY x SYSTEM "file:///etc/passwd">]><svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64"/>', "utf8");
+      const invalidImport = await call(`/api/executions/${job.attempt.attemptId}/import`, "POST", {
+        jobId: job.job.id,
+        attemptId: job.attempt.attemptId,
+        manifestSha256: sha256(canonicalJson(job.manifest)),
+        provider: "fixture:plan6-svg",
+        assets: [{ filename: "malicious.svg", dataBase64: maliciousSvg.toString("base64"), sha256: sha256(maliciousSvg), mimeType: "image/svg+xml" }],
+        completedAt: new Date().toISOString(),
+      });
+      expect(invalidImport.status).toBe(400);
+      expect((await invalidImport.json()).error).toContain("DOCTYPE");
+      expect((await call(`/api/executions/${job.attempt.attemptId}/assets/malicious.svg`)).status).toBe(404);
+      const imported = await call(`/api/executions/${job.attempt.attemptId}/import`, "POST", {
+        jobId: job.job.id,
+        attemptId: job.attempt.attemptId,
+        manifestSha256: sha256(canonicalJson(job.manifest)),
+        provider: "fixture:plan6-svg",
+        assets: [{ filename: "sound.svg", dataBase64: svg.toString("base64"), sha256: sha256(svg), mimeType: "image/svg+xml" }],
+        completedAt: new Date().toISOString(),
+      });
+      expect(imported.status).toBe(200);
+      const originalResponse = await call(`/api/executions/${job.attempt.attemptId}/assets/sound.svg`);
+      expect(originalResponse.headers.get("content-type")).toBe("image/svg+xml");
+      expect(originalResponse.headers.get("content-security-policy")).toContain("sandbox");
+      expect(Buffer.from(await originalResponse.arrayBuffer())).toEqual(svg);
+      const alternateState = await call(`/api/executions/${job.attempt.attemptId}/assets/sound.svg?visibleGroup=sound-off`);
+      expect((await alternateState.text())).toContain('<g id="sound-on" display="none">');
+
+      const recoloredResponse = await call(`/api/executions/${job.attempt.attemptId}/assets/sound.svg/recolor`, "POST", {
+        elementId: "speaker", attribute: "fill", color: "#f0a020",
+      });
+      expect(recoloredResponse.status).toBe(201);
+      const recolored = await recoloredResponse.json() as { attempt: { result: { assets: Array<{ filename: string; sha256: string; derivedFrom?: { sha256: string } }> } }; asset: { filename: string; sha256: string } };
+      expect(recolored.asset.filename).toMatch(/-edited-[a-f0-9]+\.svg$/u);
+      expect(recolored.asset.sha256).not.toBe(sha256(svg));
+      expect(recolored.attempt.result.assets[1]?.derivedFrom?.sha256).toBe(sha256(svg));
+
+      await server.close();
+      server = await startEditorServer({ dataDirectory, port });
+      const restartedHtml = await (await fetch(origin)).text();
+      token = restartedHtml.match(/const token = "([a-f0-9]+)";/u)?.[1];
+      if (!token) throw new Error("Перезапущенная локальная сессия не выдала токен");
+      const persisted = await call(`/api/executions/${job.attempt.attemptId}/assets/${encodeURIComponent(recolored.asset.filename)}`);
+      expect(Buffer.from(await persisted.arrayBuffer()).toString()).toContain('fill="#f0a020"');
+      const originalAfterRestart = await call(`/api/executions/${job.attempt.attemptId}/assets/sound.svg`);
+      expect(Buffer.from(await originalAfterRestart.arrayBuffer())).toEqual(svg);
     } finally {
       await server.close();
     }

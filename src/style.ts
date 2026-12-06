@@ -29,7 +29,30 @@ export const outputProfileSchema = z.object({
   height: z.number().int().positive(),
   /** Требование к наличию альфа-канала и фона. */
   background: z.enum(["transparent", "opaque"]),
-}).strict();
+  /** Ограниченный логический холст SVG в формате «x y width height». */
+  viewBox: z.string().regex(/^-?\d+(?:\.\d+)?[ ,]+-?\d+(?:\.\d+)?[ ,]+\d+(?:\.\d+)?[ ,]+\d+(?:\.\d+)?$/u).optional(),
+  /** Имена групп, обязательные в векторном файле. */
+  requiredGroups: z.array(z.string().regex(/^[\w.-]{1,120}$/u)).optional(),
+  /** Группа, видимая при первом открытии SVG. */
+  defaultVisibleGroup: z.string().regex(/^[\w.-]{1,120}$/u).optional(),
+}).strict().superRefine(
+  /** Проверяет согласованность полей векторного профиля. */
+  (profile, context) => {
+    const vectorFieldsPresent = profile.viewBox !== undefined || profile.requiredGroups !== undefined || profile.defaultVisibleGroup !== undefined;
+    if (profile.format !== "SVG" && vectorFieldsPresent) {
+      context.addIssue({ code: "custom", path: ["viewBox"], message: "Поля SVG-профиля допустимы только для формата SVG" });
+    }
+    if (profile.format === "SVG" && profile.background !== "transparent") {
+      context.addIssue({ code: "custom", path: ["background"], message: "SVG-профиль должен использовать прозрачный холст" });
+    }
+    if (profile.requiredGroups && new Set(profile.requiredGroups).size !== profile.requiredGroups.length) {
+      context.addIssue({ code: "custom", path: ["requiredGroups"], message: "Имена обязательных групп не должны повторяться" });
+    }
+    if (profile.defaultVisibleGroup && !profile.requiredGroups?.includes(profile.defaultVisibleGroup)) {
+      context.addIssue({ code: "custom", path: ["defaultVisibleGroup"], message: "Начальная видимая группа должна входить в requiredGroups" });
+    }
+  },
+);
 
 /** Бриф нового объекта с категорией, выходным профилем и критериями. */
 export const styleBriefSchema = z.object({
