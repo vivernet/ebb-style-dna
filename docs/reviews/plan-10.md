@@ -43,3 +43,12 @@
 - Повторное ревью этапа 3: `PASS` от независимого агента `review_impl10`; манифестный SHA-256 `2ed8ef518b77df9925a9c985c7e357ef1aa49078fa89a1170a34a7dcf50d5371`. Ревьюер подтвердил состав снимка и независимо выполнил `pnpm verify`: 43 теста прошли, типы, JSDoc, сборка, схемы, строгая проверка OpenSpec и `git diff --check` успешны.
 - Перед архивацией `pnpm exec openspec validate plan-10 --type change --strict` завершилась успешно. `pnpm exec openspec archive plan-10 --yes` штатно создала `openspec/changes/archive/2026-12-06-plan-10/` и синхронизировала `openspec/specs/development-toolchain/spec.md`.
 - После архивации `pnpm exec openspec validate --all --strict`, полный `pnpm verify` (6 файлов / 43 теста) и `git diff --check` завершились успешно. Windows job остаётся обязательным PR-gate до слияния.
+
+## Публикация и интеграция
+
+- Коммит реализации: `a19dbaa42bb9782657266e5a4c5969780fd06ef7` (`build: manage toolchain with mise`).
+- PR: [#1](https://github.com/vivernet/ebb-style-dna/pull/1), из `plan-10` в `develop`.
+- Обязательный GitHub Actions run `47605055533` завершился `success` на SHA `a19dbaa42bb9782657266e5a4c5969780fd06ef7`: `verify (ubuntu-latest)` и `verify (windows-latest)` оба успешны, включая `mise lock --check`, `pnpm install --frozen-lockfile` и `pnpm verify`.
+- Перед слиянием SHA PR совпадал с локальным проверенным коммитом; `origin/develop` оставался на базовом SHA `001c5f775ba298774ce422d7c7df588555ff49f5`.
+- PR слит с merge-коммитом `a33f22c1f5babacfd829bc2d8bb5c50164d87b95`. Проверено, что `origin/develop` указывает на этот коммит и содержит `a19dbaa`.
+- После проверки интеграции удалены серверная и локальная ветки `plan-10`.
