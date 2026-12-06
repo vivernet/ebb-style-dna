@@ -96,6 +96,21 @@
                   "transparent",
                   "opaque"
                 ]
+              },
+              "viewBox": {
+                "type": "string",
+                "pattern": "^-?\\d+(?:\\.\\d+)?[ ,]+-?\\d+(?:\\.\\d+)?[ ,]+\\d+(?:\\.\\d+)?[ ,]+\\d+(?:\\.\\d+)?$"
+              },
+              "requiredGroups": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^[\\w.-]{1,120}$"
+                }
+              },
+              "defaultVisibleGroup": {
+                "type": "string",
+                "pattern": "^[\\w.-]{1,120}$"
               }
             },
             "required": [

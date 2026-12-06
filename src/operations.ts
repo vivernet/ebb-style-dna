@@ -89,6 +89,11 @@ export function describePassport(passport: StylePassport): string {
     const profile = brief.profile;
     const background = profile.background === "transparent" ? "прозрачный фон" : "непрозрачный фон";
     lines.push(`### ${brief.id}`, "", `Категория: ${brief.category}.`, `Объект: ${brief.subject}.`, `Выход: ${profile.format}, ${profile.width} × ${profile.height}, ${background}.`);
+    if (profile.format === "SVG") {
+      lines.push(`viewBox: ${profile.viewBox ?? `0 0 ${profile.width} ${profile.height}`}.`);
+      if (profile.requiredGroups?.length) lines.push(`Обязательные группы: ${profile.requiredGroups.join(", ")}.`);
+      if (profile.defaultVisibleGroup) lines.push(`При открытии видна группа: ${profile.defaultVisibleGroup}.`);
+    }
     if (brief.acceptance) lines.push(`Критерий: ${brief.acceptance}`);
     lines.push("");
   }

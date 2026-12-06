@@ -10,7 +10,13 @@
       "format": "SVG",
       "width": 64,
       "height": 64,
-      "background": "transparent"
+      "background": "transparent",
+      "viewBox": "0 0 64 64",
+      "requiredGroups": [
+        "sound-on",
+        "sound-off"
+      ],
+      "defaultVisibleGroup": "sound-on"
     },
     "acceptance": "При открытии видна только группа sound-on. При переключении видимости двух групп видна только sound-off. Границы кнопки совпадают."
   },
@@ -31,5 +37,5 @@
       "text": "Отличай состояния звука также геометрией. Сохрани одинаковые толщину обводки и границы кнопки."
     }
   ],
-  "sha256": "8da5742d1fdece16ceae10fe8a61e4ead8d2b8d1434c5e1de83d721ce73b4d32"
+  "sha256": "57db9d283a99c863ff8533bb0373cd8ff92ca7653fcb32811d20141e0e6c4343"
 }

@@ -19,8 +19,8 @@ const temporaryDirectories: string[] = [];
 /** Создаёт 8 брифов с двумя разными игровыми объектами каждой категории. */
 const makeEightBriefs = () => {
   const briefs = sample.briefs.flatMap((brief, index) => [
-    { ...brief, id: `${brief.id}-a`, subject: `${brief.subject} — объект A`, profile: { ...brief.profile, format: "PNG" } },
-    { ...brief, id: `${brief.id}-b`, subject: `${brief.subject} — объект B`, profile: { ...brief.profile, format: "WebP" } },
+    { ...brief, id: `${brief.id}-a`, subject: `${brief.subject} — объект A`, profile: { format: "PNG", width: brief.profile.width, height: brief.profile.height, background: brief.profile.background } },
+    { ...brief, id: `${brief.id}-b`, subject: `${brief.subject} — объект B`, profile: { format: "WebP", width: brief.profile.width, height: brief.profile.height, background: brief.profile.background } },
   ]);
   return stylePassportSchema.parse({ ...sample, styleId: `study-${randomUUID()}`, briefs });
 };

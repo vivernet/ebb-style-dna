@@ -64,6 +64,19 @@ describe("контракт паспорта", () => {
     expect(validatePassport(invalid).some((issue) => issue.startsWith("briefs.0.profile.format:"))).toBe(true);
   });
 
+  it("проверяет обязательную прозрачность и согласованность групп SVG-профиля", () => {
+    const invalidBackground = {
+      ...sample,
+      briefs: sample.briefs.map((brief) => brief.id === "sound" ? { ...brief, profile: { ...brief.profile, background: "opaque" } } : brief),
+    };
+    const invalidGroup = {
+      ...sample,
+      briefs: sample.briefs.map((brief) => brief.id === "sound" ? { ...brief, profile: { ...brief.profile, requiredGroups: ["sound-off"] } } : brief),
+    };
+    expect(validatePassport(invalidBackground).some((issue) => issue.includes("SVG-профиль должен использовать прозрачный холст"))).toBe(true);
+    expect(validatePassport(invalidGroup).some((issue) => issue.includes("Начальная видимая группа должна входить в requiredGroups"))).toBe(true);
+  });
+
   it("проверяет ссылки локальной записи анализа", () => {
     const analysis = {
       styleId: "matte-enamel",
@@ -84,7 +97,12 @@ describe("контракт паспорта", () => {
       width: 64,
       height: 64,
       background: "transparent",
+      viewBox: "0 0 64 64",
+      requiredGroups: ["sound-on", "sound-off"],
+      defaultVisibleGroup: "sound-on",
     });
+    expect(describePassport(passport)).toContain("viewBox: 0 0 64 64");
+    expect(describePassport(passport)).toContain("При открытии видна группа: sound-on.");
   });
 
   it("не переносит поля локального анализа", () => {

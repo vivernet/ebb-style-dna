@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { analyzeReferenceCatalog, createReferenceDraft } from "./reference-analysis.js";
 import { getReferenceCatalogId, readReferenceCatalog, referenceCatalogSchema } from "./reference-catalog.js";
@@ -10,8 +10,9 @@ import { assetStudyPage } from "./asset-study-page.js";
 import { assetStudyRatingSchema, authorizeAndStartAssetStudy, prepareAssetStudy } from "./asset-study.js";
 import { describePassport } from "./operations.js";
 import { stylePassportSchema, type StylePassport } from "./style.js";
-import { createExecutionManifest, enqueueExecution, importExecutionResponse, recoverInterruptedExecutions, type ExecutionManifest } from "./execution.js";
+import { createExecutionManifest, enqueueExecution, importExecutionResponse, recoverInterruptedExecutions, sha256, type ExecutionManifest } from "./execution.js";
 import { runOpenAiAttempt, reconcileOpenAiAttempt } from "./openai-adapter.js";
+import { recolorSvgElement, renderSvgGroup, type SvgExpectation } from "./svg-assets.js";
 
 /** Параметры локального браузерного сервиса. */
 export interface EditorServerOptions {
@@ -109,9 +110,63 @@ interface FailExecutionRequest {
   errorMessage?: string;
 }
 
+/** Запрос на изменение цвета одной именованной детали SVG. */
+interface RecolorSvgRequest {
+  /** ID детали, объявленный в проверенном SVG. */
+  elementId?: string;
+  /** SVG-атрибут цвета, который нужно изменить. */
+  attribute?: "fill" | "stroke";
+  /** Новый непрозрачный цвет в формате `#RRGGBB`. */
+  color?: string;
+}
+
+/** Список структурных полей проверенного SVG. */
+interface StoredSvgMetrics {
+  /** Ширина холста. */
+  width: number;
+  /** Высота холста. */
+  height: number;
+  /** viewBox исходного документа. */
+  viewBox: string;
+  /** Все уникальные ID элементов. */
+  ids: string[];
+  /** ID именованных групп. */
+  groups: string[];
+  /** Цветовые свойства, которые редактор может менять. */
+  editableElements: StoredSvgEditableElement[];
+}
+
+/** Редактируемые свойства одного элемента SVG. */
+interface StoredSvgEditableElement {
+  /** ID элемента. */
+  id: string;
+  /** Поддерживает ли элемент перекраску fill. */
+  fill: boolean;
+  /** Поддерживает ли элемент перекраску stroke. */
+  stroke: boolean;
+}
+
+/** Идентификатор и хэш исходного SVG для производной версии. */
+interface StoredSvgParent {
+  /** Имя исходного файла. */
+  filename: string;
+  /** SHA-256 исходных байтов. */
+  sha256: string;
+}
+
+/** Цветовая операция, применённая к производной версии SVG. */
+interface StoredSvgEditOperation {
+  /** ID изменённого элемента. */
+  elementId: string;
+  /** Изменённый атрибут цвета. */
+  attribute: "fill" | "stroke";
+  /** Сохранённое значение цвета. */
+  color: string;
+}
+
 /** Сохранённый файл результата, доступный через защищённый локальный маршрут. */
 interface StoredResultAsset {
-  /** Безопасное имя локального растрового файла. */
+  /** Безопасное имя локального растрового или векторного файла. */
   filename?: string;
   /** Абсолютный путь файла в каталоге данных. */
   path?: string;
@@ -124,11 +179,17 @@ interface StoredResultAsset {
   /** Наличие альфа-канала. */
   hasAlpha?: boolean;
   /** MIME-тип фактического файла результата. */
-  mimeType?: "image/png" | "image/jpeg" | "image/webp";
+  mimeType?: "image/png" | "image/jpeg" | "image/webp" | "image/svg+xml";
   /** Количество кадров или страниц. */
   pages?: number;
   /** Измеренные метрики растровых каналов. */
   rasterMetrics?: unknown;
+  /** Проверенные структурные метрики векторного файла. */
+  svgMetrics?: StoredSvgMetrics;
+  /** Ссылка на исходный SVG для производной версии. */
+  derivedFrom?: StoredSvgParent;
+  /** Направленная операция, создавшая эту версию. */
+  editOperation?: StoredSvgEditOperation;
 }
 
 /** Сохранённая копия исходника, зарегистрированного для правки. */
@@ -480,7 +541,8 @@ export const startEditorServer = async (options: EditorServerOptions): Promise<E
       }
       const executionMatch = url.pathname.match(/^\/api\/executions\/([^/]+)(?:\/(import|run|cancel|reconcile|start|fail))?$/u);
       const studiesMatch = url.pathname.match(/^\/api\/studies(?:\/([^/]+)(?:\/(.*))?)?$/u);
-      const assetMatch = url.pathname.match(/^\/api\/executions\/([^/]+)\/assets\/([\w.-]+\.(?:png|jpe?g|webp))$/u);
+      const assetMatch = url.pathname.match(/^\/api\/executions\/([^/]+)\/assets\/([\w.-]+\.(?:png|jpe?g|webp|svg))$/u);
+      const svgRecolorMatch = url.pathname.match(/^\/api\/executions\/([^/]+)\/assets\/([\w.-]+\.svg)\/recolor$/u);
       if (request.method === "GET" && assetMatch) {
         const assetAttemptId = decodeURIComponent(assetMatch[1] ?? "");
         if (store.isExecutionAttemptHidden(assetAttemptId)) { sendJson(response, 404, { error: "Файл результата не найден" }); return; }
@@ -492,9 +554,80 @@ export const startEditorServer = async (options: EditorServerOptions): Promise<E
           (item) => item.filename === filename && item.path,
         );
         if (!asset?.path) { sendJson(response, 404, { error: "Файл результата не найден" }); return; }
-        const bytes = await readFile(asset.path);
-        response.writeHead(200, { "content-type": asset.mimeType ?? (filename.endsWith(".webp") ? "image/webp" : "image/png"), "cache-control": "no-store" });
-        response.end(bytes);
+        const sourceBytes = await readFile(asset.path);
+        let outputBytes = sourceBytes;
+        const isSvg = asset.mimeType === "image/svg+xml" || filename.endsWith(".svg");
+        const visibleGroup = url.searchParams.get("visibleGroup");
+        if (visibleGroup) {
+          if (!isSvg || !attempt) { sendJson(response, 400, { error: "Переключение групп доступно только для SVG" }); return; }
+          const manifest = attempt.manifest as ExecutionManifest;
+          const expectation: SvgExpectation = {
+            width: manifest.expected.width ?? asset.width ?? 0,
+            height: manifest.expected.height ?? asset.height ?? 0,
+            ...(manifest.expected.viewBox ? { viewBox: manifest.expected.viewBox } : {}),
+            ...(manifest.expected.requiredGroups ? { requiredGroups: manifest.expected.requiredGroups } : {}),
+            ...(manifest.expected.defaultVisibleGroup ? { defaultVisibleGroup: manifest.expected.defaultVisibleGroup } : {}),
+          };
+          outputBytes = Buffer.from(renderSvgGroup(sourceBytes, expectation, visibleGroup));
+        }
+        response.writeHead(200, {
+          "content-type": asset.mimeType ?? (filename.endsWith(".webp") ? "image/webp" : isSvg ? "image/svg+xml" : "image/png"),
+          "cache-control": "no-store",
+          "x-content-type-options": "nosniff",
+          ...(isSvg ? { "content-security-policy": "default-src 'none'; script-src 'none'; style-src 'none'; sandbox" } : {}),
+        });
+        response.end(outputBytes);
+        return;
+      }
+      if (request.method === "POST" && svgRecolorMatch) {
+        const attemptId = decodeURIComponent(svgRecolorMatch[1] ?? "");
+        if (store.isExecutionAttemptHidden(attemptId)) { sendJson(response, 404, { error: "Файл результата не найден" }); return; }
+        const attempt = store.getExecutionAttempt(attemptId);
+        const filename = decodeURIComponent(svgRecolorMatch[2] ?? "");
+        const result = attempt?.result as StoredExecutionResult | undefined;
+        const original = result?.assets?.find(
+          /** Разрешает редактирование только принятого SVG-файла этой попытки. */
+          (asset) => asset.filename === filename && asset.mimeType === "image/svg+xml" && asset.path,
+        );
+        if (!attempt || attempt.status !== "succeeded" || !original?.path || !original.sha256) {
+          sendJson(response, 404, { error: "Исходный SVG не найден" }); return;
+        }
+        const body = await readJsonBody(request) as RecolorSvgRequest;
+        if (!body.elementId || !body.attribute || !body.color) throw new Error("Укажите ID, атрибут fill/stroke и цвет #RRGGBB");
+        const manifest = attempt.manifest as ExecutionManifest;
+        if (manifest.expected.format !== "image/svg+xml" || manifest.expected.width === undefined || manifest.expected.height === undefined) {
+          throw new Error("Для результата не сохранён полный SVG-профиль");
+        }
+        const expectation: SvgExpectation = {
+          width: manifest.expected.width,
+          height: manifest.expected.height,
+          ...(manifest.expected.viewBox ? { viewBox: manifest.expected.viewBox } : {}),
+          ...(manifest.expected.requiredGroups ? { requiredGroups: manifest.expected.requiredGroups } : {}),
+          ...(manifest.expected.defaultVisibleGroup ? { defaultVisibleGroup: manifest.expected.defaultVisibleGroup } : {}),
+        };
+        const originalBytes = await readFile(original.path);
+        if (sha256(originalBytes) !== original.sha256) throw new Error("Контрольная сумма исходного SVG не совпадает");
+        const derivedBytes = recolorSvgElement(originalBytes, expectation, body.elementId, body.attribute, body.color);
+        const derivedFilename = `${filename.slice(0, -4)}-edited-${randomBytes(5).toString("hex")}.svg`;
+        const derivedPath = resolve(dataDirectory, "results", attemptId, derivedFilename);
+        await writeFile(derivedPath, derivedBytes, { flag: "wx" });
+        try {
+          const updated = store.appendDerivedExecutionAsset(attemptId, filename, original.sha256, {
+            filename: derivedFilename,
+            path: derivedPath,
+            sha256: sha256(derivedBytes),
+            width: manifest.expected.width,
+            height: manifest.expected.height,
+            mimeType: "image/svg+xml",
+            ...(original.svgMetrics ? { svgMetrics: original.svgMetrics } : {}),
+            derivedFrom: { filename, sha256: original.sha256 },
+            editOperation: { elementId: body.elementId, attribute: body.attribute, color: body.color.toLowerCase() },
+          });
+          sendJson(response, 201, { attempt: sanitizeExecutionAttempt(updated), asset: { filename: derivedFilename, sha256: sha256(derivedBytes) } });
+        } catch (error) {
+          await rm(derivedPath, { force: true });
+          throw error;
+        }
         return;
       }
       if (studiesMatch) {
@@ -910,7 +1043,7 @@ export const startEditorServer = async (options: EditorServerOptions): Promise<E
             (item) => item.id === body.briefId,
           );
           if (!revision || !brief) throw new Error("Утверждённая редакция или бриф не найдены");
-          if (brief.profile.format !== "PNG" && brief.profile.format !== "WebP") throw new Error("Исполнение поддерживает растровые профили PNG и WebP");
+          if (brief.profile.format === "SVG" && body.mode === "openai") throw new Error("Прямой OpenAI-адаптер поддерживает PNG/WebP; для SVG выберите внешнего исполнителя");
           const operation = body.operation ?? "generation";
           let inputs: ExecutionSourceInput[] = [];
           if (operation !== "generation") {
@@ -955,7 +1088,15 @@ export const startEditorServer = async (options: EditorServerOptions): Promise<E
             briefId: brief.id,
             prompt,
             inputs,
-            expected: { format: brief.profile.format === "PNG" ? "image/png" : "image/webp", width: brief.profile.width, height: brief.profile.height, alpha: brief.profile.background === "transparent" },
+            expected: {
+              format: brief.profile.format === "PNG" ? "image/png" : brief.profile.format === "WebP" ? "image/webp" : "image/svg+xml",
+              width: brief.profile.width,
+              height: brief.profile.height,
+              alpha: brief.profile.format === "SVG" ? undefined : brief.profile.background === "transparent",
+              ...(brief.profile.viewBox ? { viewBox: brief.profile.viewBox } : {}),
+              ...(brief.profile.requiredGroups ? { requiredGroups: brief.profile.requiredGroups } : {}),
+              ...(brief.profile.defaultVisibleGroup ? { defaultVisibleGroup: brief.profile.defaultVisibleGroup } : {}),
+            },
           });
           const attempt = await enqueueExecution(store, manifest, body.mode === "openai" ? "openai" : "agent", body.recipient, process.cwd());
           const exportDirectory = resolve(dataDirectory, "exports");

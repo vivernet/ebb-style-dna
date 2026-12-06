@@ -201,8 +201,30 @@ function renderEditor(record,detail) {
         const parentAsset=attempt.result&&attempt.result.parentAsset;
         /** HTML-представление результатов и исходных ответов провайдера. */
         const parentHtml=parentAsset?'<figure><img alt="Оригинал для правки" width="180" src="/api/executions/'+escapeHtml(attempt.attemptId)+'/assets/'+escapeHtml(parentAsset.filename)+'"><figcaption>Оригинал для правки · '+escapeHtml(parentAsset.mimeType||'')+' · SHA-256 '+escapeHtml(parentAsset.sha256||'')+'</figcaption></figure>':'';
-        /** Показывает оригинал и результат рядом, сохраняя остальные файлы ответа. */
-        const assetHtml=parentHtml+assets.map(function renderAsset(asset){return '<figure><img alt="Результат попытки '+escapeHtml(asset.mimeType||'')+'" width="180" src="/api/executions/'+escapeHtml(attempt.attemptId)+'/assets/'+escapeHtml(asset.filename)+'"><figcaption>'+escapeHtml(asset.mimeType||'')+' · '+escapeHtml(String(asset.width||''))+'×'+escapeHtml(String(asset.height||''))+' · SHA-256 '+escapeHtml(asset.sha256||'')+'</figcaption></figure>';}).join('')+sourceAssets.filter(function omitParentSource(asset){return !parentAsset||asset.filename!==parentAsset.filename;}).map(function renderSourceAsset(asset){return '<figure><img alt="Исходный ответ провайдера" width="180" src="/api/executions/'+escapeHtml(attempt.attemptId)+'/assets/'+escapeHtml(asset.filename)+'"><figcaption>Исходный ответ · '+escapeHtml(asset.mimeType||'')+' · SHA-256 '+escapeHtml(asset.sha256||'')+'</figcaption></figure>';}).join('');
+        /** Формирует предпросмотр SVG или растрового результата с техническими метаданными. */
+        const assetHtml=parentHtml+assets.map(function renderAsset(asset){
+          /** Базовый путь принятого файла этой попытки. */
+          const assetUrl='/api/executions/'+encodeURIComponent(attempt.attemptId)+'/assets/'+encodeURIComponent(asset.filename);
+          /** Метаданные проверенного SVG, если файл векторный. */
+          const svg=asset.mimeType==='image/svg+xml'?asset.svgMetrics:null;
+          /** Группы, переключение которых разрешено профилем задания. */
+          const requiredGroups=(attempt.manifest&&attempt.manifest.expected&&attempt.manifest.expected.requiredGroups)||[];
+          /** Выбираемые элементы с поддерживаемыми цветными атрибутами. */
+          const editable=(svg&&svg.editableElements||[]).flatMap(function expandEditable(item){return [item.fill?'fill':null,item.stroke?'stroke':null].filter(Boolean).map(function makeOption(attribute){return {id:item.id,attribute};});});
+          /** Управление точечной перекраской SVG по существующему ID. */
+          const editControls=svg&&editable.length?'<div class="row"><label>Деталь и свойство<select data-svg-element>'+editable.map(function option(item){return '<option value="'+escapeHtml(item.id)+'|'+item.attribute+'">'+escapeHtml(item.id)+' · '+item.attribute+'</option>';}).join('')+'</select></label><label>Новый цвет<input type="color" value="#d5a74a" data-svg-color></label><button data-svg-recolor>Сохранить производную версию</button></div>':'';
+          /** Кнопки переключения доступных именованных групп. */
+          const groupControls=svg&&requiredGroups.length?'<div class="row">'+requiredGroups.filter(function knownGroup(group){return svg.groups.includes(group);}).map(function groupButton(group){return '<button data-svg-group="'+escapeHtml(group)+'">Показать '+escapeHtml(group)+'</button>';}).join('')+'</div>':'';
+          /** Просмотр исходного SVG с безопасным внешним img-запросом. */
+          const preview=svg?'<div class="row"><figure><img data-svg-preview alt="SVG в целевом размере 64 × 64" width="64" height="64" src="'+assetUrl+'" style="background: repeating-conic-gradient(#ddd 0% 25%,#fff 0% 50%) 50% / 16px 16px"><figcaption>64 × 64 · 100%</figcaption></figure><figure><img data-svg-preview alt="SVG при увеличении 400%" width="256" height="256" src="'+assetUrl+'" style="background: repeating-conic-gradient(#ddd 0% 25%,#fff 0% 50%) 50% / 16px 16px"><figcaption>256 × 256 · 400%</figcaption></figure></div>': '<img alt="Результат попытки '+escapeHtml(asset.mimeType||'')+'" width="180" src="'+assetUrl+'">';
+          /** Ссылка скачивает именно сохранённые байты результата. */
+          const download='<a href="'+assetUrl+'" download="'+escapeHtml(asset.filename)+'">Скачать исходный файл</a>';
+          /** Сведения о размере и проверенной структуре вектора или растра. */
+          const details=svg?'SVG · '+svg.width+'×'+svg.height+' · viewBox '+escapeHtml(svg.viewBox)+' · ID '+svg.ids.length+' · группы '+escapeHtml(svg.groups.join(', ')||'нет')+' · SHA-256 '+escapeHtml(asset.sha256||''):escapeHtml(asset.mimeType||'')+' · '+escapeHtml(String(asset.width||''))+'×'+escapeHtml(String(asset.height||''))+' · SHA-256 '+escapeHtml(asset.sha256||'');
+          /** Связь производной версии с родителем и записанной цветовой операцией. */
+          const provenance=asset.derivedFrom?'<br>Производная от '+escapeHtml(asset.derivedFrom.filename)+' · SHA-256 исходника '+escapeHtml(asset.derivedFrom.sha256||'')+(asset.editOperation?' · изменён '+escapeHtml(asset.editOperation.elementId)+'.'+escapeHtml(asset.editOperation.attribute)+' на '+escapeHtml(asset.editOperation.color):''):'';
+          return '<figure data-svg-editor="'+(svg?escapeHtml(asset.filename):'')+'">'+preview+'<figcaption>'+details+provenance+'<br>'+download+'</figcaption>'+groupControls+editControls+'</figure>';
+        }).join('')+sourceAssets.filter(function omitParentSource(asset){return !parentAsset||asset.filename!==parentAsset.filename;}).map(function renderSourceAsset(asset){return '<figure><img alt="Исходный ответ провайдера" width="180" src="/api/executions/'+escapeHtml(attempt.attemptId)+'/assets/'+escapeHtml(asset.filename)+'"><figcaption>Исходный ответ · '+escapeHtml(asset.mimeType||'')+' · SHA-256 '+escapeHtml(asset.sha256||'')+'</figcaption></figure>';}).join('');
         /** Текстовые наблюдения анализа или описание результата. */
         const textHtml=attempt.result&&attempt.result.text?'<pre>'+escapeHtml(attempt.result.text)+'</pre>':'';
         /** Доступное действие для текущего статуса. */
@@ -225,6 +247,35 @@ function renderEditor(record,detail) {
   document.querySelectorAll('[data-reconcile-attempt]').forEach(function connectAttemptReconciliation(button) {
     /** Сверяет внешний вызов без повторной отправки запроса. */
     button.onclick=async function reconcileAttempt() {try{await api('/api/executions/'+button.getAttribute('data-reconcile-attempt')+'/reconcile',{method:'POST',body:'{}'});await openStyle(active,record.revision);}catch(error){message(error.message,true);}};
+  });
+  document.querySelectorAll('[data-svg-editor]').forEach(function connectSvgControls(panel) {
+    /** Имя исходного векторного файла для всех действий панели. */
+    const filename=panel.getAttribute('data-svg-editor');
+    /** Изображение текущего предпросмотра. */
+    /** Предпросмотры цели 64 px и увеличения 400%. */
+    const previews=panel.querySelectorAll('[data-svg-preview]');
+    panel.querySelectorAll('[data-svg-group]').forEach(function connectGroupToggle(button) {
+      /** Обновляет предпросмотр, не изменяя сохранённый SVG. */
+      button.onclick=function showSvgGroup(){
+        /** Общий URL выбранного состояния для двух масштабов. */
+        const previewUrl='/api/executions/'+encodeURIComponent(attempt.attemptId)+'/assets/'+encodeURIComponent(filename)+'?visibleGroup='+encodeURIComponent(button.getAttribute('data-svg-group'));
+        previews.forEach(
+          /** Переключает все масштабы на одно состояние без изменения оригинала. */
+          image=>{image.src=previewUrl;},
+        );
+      };
+    });
+    /** Кнопка сохранения новой версии SVG после перекраски. */
+    const recolorButton=panel.querySelector('[data-svg-recolor]');
+    if(recolorButton) recolorButton.onclick=async function saveSvgRecolor(){
+      try {
+        /** Выбранный элемент и единственный редактируемый атрибут. */
+        const selection=panel.querySelector('[data-svg-element]').value.split('|');
+        await api('/api/executions/'+encodeURIComponent(attempt.attemptId)+'/assets/'+encodeURIComponent(filename)+'/recolor',{method:'POST',body:JSON.stringify({elementId:selection[0],attribute:selection[1],color:panel.querySelector('[data-svg-color]').value})});
+        message('Сохранена отдельная SVG-версия; оригинал не изменён.');
+        await openStyle(active,record.revision);
+      } catch(error) { message(error.message,true); }
+    };
   });
   document.querySelectorAll('[data-conflict]').forEach(
     /** Подключает открытие конфликтующего варианта. */
