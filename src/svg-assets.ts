@@ -154,7 +154,7 @@ const decodeXmlReferences = (value: string): string => {
     if (reference === "&gt;") return ">";
     if (reference === "&apos;") return "'";
     if (reference === "&quot;") return '"';
-    const body = reference.slice(2, -1);
+    const body = reference.slice(1, -1);
     const codePoint = body.startsWith("#x") || body.startsWith("#X")
       ? Number.parseInt(body.slice(2), 16)
       : Number.parseInt(body.slice(1), 10);

@@ -223,7 +223,7 @@ function renderEditor(record,detail) {
           const details=svg?'SVG · '+svg.width+'×'+svg.height+' · viewBox '+escapeHtml(svg.viewBox)+' · ID '+svg.ids.length+' · группы '+escapeHtml(svg.groups.join(', ')||'нет')+' · SHA-256 '+escapeHtml(asset.sha256||''):escapeHtml(asset.mimeType||'')+' · '+escapeHtml(String(asset.width||''))+'×'+escapeHtml(String(asset.height||''))+' · SHA-256 '+escapeHtml(asset.sha256||'');
           /** Связь производной версии с родителем и записанной цветовой операцией. */
           const provenance=asset.derivedFrom?'<br>Производная от '+escapeHtml(asset.derivedFrom.filename)+' · SHA-256 исходника '+escapeHtml(asset.derivedFrom.sha256||'')+(asset.editOperation?' · изменён '+escapeHtml(asset.editOperation.elementId)+'.'+escapeHtml(asset.editOperation.attribute)+' на '+escapeHtml(asset.editOperation.color):''):'';
-          return '<figure data-svg-editor="'+(svg?escapeHtml(asset.filename):'')+'">'+preview+'<figcaption>'+details+provenance+'<br>'+download+'</figcaption>'+groupControls+editControls+'</figure>';
+          return '<figure data-svg-editor="'+(svg?escapeHtml(asset.filename):'')+'" data-svg-attempt="'+(svg?escapeHtml(attempt.attemptId):'')+'">'+preview+'<figcaption>'+details+provenance+'<br>'+download+'</figcaption>'+groupControls+editControls+'</figure>';
         }).join('')+sourceAssets.filter(function omitParentSource(asset){return !parentAsset||asset.filename!==parentAsset.filename;}).map(function renderSourceAsset(asset){return '<figure><img alt="Исходный ответ провайдера" width="180" src="/api/executions/'+escapeHtml(attempt.attemptId)+'/assets/'+escapeHtml(asset.filename)+'"><figcaption>Исходный ответ · '+escapeHtml(asset.mimeType||'')+' · SHA-256 '+escapeHtml(asset.sha256||'')+'</figcaption></figure>';}).join('');
         /** Текстовые наблюдения анализа или описание результата. */
         const textHtml=attempt.result&&attempt.result.text?'<pre>'+escapeHtml(attempt.result.text)+'</pre>':'';
@@ -251,6 +251,8 @@ function renderEditor(record,detail) {
   document.querySelectorAll('[data-svg-editor]').forEach(function connectSvgControls(panel) {
     /** Имя исходного векторного файла для всех действий панели. */
     const filename=panel.getAttribute('data-svg-editor');
+    /** Идентификатор попытки, которому принадлежит SVG-панель. */
+    const attemptId=panel.getAttribute('data-svg-attempt');
     /** Изображение текущего предпросмотра. */
     /** Предпросмотры цели 64 px и увеличения 400%. */
     const previews=panel.querySelectorAll('[data-svg-preview]');
@@ -258,7 +260,7 @@ function renderEditor(record,detail) {
       /** Обновляет предпросмотр, не изменяя сохранённый SVG. */
       button.onclick=function showSvgGroup(){
         /** Общий URL выбранного состояния для двух масштабов. */
-        const previewUrl='/api/executions/'+encodeURIComponent(attempt.attemptId)+'/assets/'+encodeURIComponent(filename)+'?visibleGroup='+encodeURIComponent(button.getAttribute('data-svg-group'));
+        const previewUrl='/api/executions/'+encodeURIComponent(attemptId)+'/assets/'+encodeURIComponent(filename)+'?visibleGroup='+encodeURIComponent(button.getAttribute('data-svg-group'));
         previews.forEach(
           /** Переключает все масштабы на одно состояние без изменения оригинала. */
           image=>{image.src=previewUrl;},
@@ -271,7 +273,7 @@ function renderEditor(record,detail) {
       try {
         /** Выбранный элемент и единственный редактируемый атрибут. */
         const selection=panel.querySelector('[data-svg-element]').value.split('|');
-        await api('/api/executions/'+encodeURIComponent(attempt.attemptId)+'/assets/'+encodeURIComponent(filename)+'/recolor',{method:'POST',body:JSON.stringify({elementId:selection[0],attribute:selection[1],color:panel.querySelector('[data-svg-color]').value})});
+        await api('/api/executions/'+encodeURIComponent(attemptId)+'/assets/'+encodeURIComponent(filename)+'/recolor',{method:'POST',body:JSON.stringify({elementId:selection[0],attribute:selection[1],color:panel.querySelector('[data-svg-color]').value})});
         message('Сохранена отдельная SVG-версия; оригинал не изменён.');
         await openStyle(active,record.revision);
       } catch(error) { message(error.message,true); }

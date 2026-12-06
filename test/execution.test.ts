@@ -292,6 +292,12 @@ describe("очередь исполнения plan-4", () => {
       const alternateState = await call(`/api/executions/${job.attempt.attemptId}/assets/sound.svg?visibleGroup=sound-off`);
       expect((await alternateState.text())).toContain('<g id="sound-on" display="none">');
 
+      const invalidRecolorResponse = await call(`/api/executions/${job.attempt.attemptId}/assets/sound.svg/recolor`, "POST", {
+        elementId: "speaker", attribute: "d", color: "#f0a020",
+      });
+      expect(invalidRecolorResponse.status).toBe(400);
+      expect((await invalidRecolorResponse.json()).error).toContain("Укажите ID");
+
       const recoloredResponse = await call(`/api/executions/${job.attempt.attemptId}/assets/sound.svg/recolor`, "POST", {
         elementId: "speaker", attribute: "fill", color: "#f0a020",
       });

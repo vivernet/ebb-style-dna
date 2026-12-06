@@ -593,7 +593,9 @@ export const startEditorServer = async (options: EditorServerOptions): Promise<E
           sendJson(response, 404, { error: "Исходный SVG не найден" }); return;
         }
         const body = await readJsonBody(request) as RecolorSvgRequest;
-        if (!body.elementId || !body.attribute || !body.color) throw new Error("Укажите ID, атрибут fill/stroke и цвет #RRGGBB");
+        if (typeof body.elementId !== "string" || !body.elementId || (body.attribute !== "fill" && body.attribute !== "stroke") || typeof body.color !== "string" || !body.color) {
+          throw new Error("Укажите ID, атрибут fill/stroke и цвет #RRGGBB");
+        }
         const manifest = attempt.manifest as ExecutionManifest;
         if (manifest.expected.format !== "image/svg+xml" || manifest.expected.width === undefined || manifest.expected.height === undefined) {
           throw new Error("Для результата не сохранён полный SVG-профиль");
