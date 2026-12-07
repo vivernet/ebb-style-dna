@@ -372,12 +372,22 @@ interface GltfDocument {
   }>;
   /** Доступы к геометрическим и графическим данным. */
   accessors?: Array<{
+    /** Индекс двоичного среза с данными accessor. */
+    bufferView?: number;
+    /** Смещение начала accessor внутри bufferView. */
+    byteOffset?: number;
+    /** Тип компонента accessor; POSITION в glTF должен быть FLOAT. */
+    componentType?: number;
     /** Число скалярных/векторных элементов. */
     count?: number;
+    /** Признак нормализации значений. */
+    normalized?: boolean;
     /** Минимальные компоненты POSITION. */
     min?: number[];
     /** Максимальные компоненты POSITION. */
     max?: number[];
+    /** Тип значения accessor; POSITION должен быть VEC3. */
+    type?: string;
   }>;
   /** Материалы, назначаемые примитивам. */
   materials?: unknown[];
@@ -397,10 +407,14 @@ interface GltfDocument {
   }>;
   /** Срезы бинарного буфера. */
   bufferViews?: Array<{
+    /** Индекс двоичного буфера. */
+    buffer?: number;
     /** Начало среза в BIN-части. */
     byteOffset?: number;
     /** Длина среза в байтах. */
     byteLength?: number;
+    /** Размер элемента при чередовании атрибутов вершин. */
+    byteStride?: number;
   }>;
   /** Буфер контейнера. */
   buffers?: Array<{
@@ -524,6 +538,70 @@ const transformPoint = (matrix: number[], point: [number, number, number]): [num
   (matrix[2] ?? 0) * point[0] + (matrix[6] ?? 0) * point[1] + (matrix[10] ?? 0) * point[2] + (matrix[14] ?? 0),
 ];
 
+/** Фактические границы двоичных координат POSITION. */
+interface PositionBounds {
+  /** Минимальные X, Y, Z координаты вершин. */
+  min: [number, number, number];
+  /** Максимальные X, Y, Z координаты вершин. */
+  max: [number, number, number];
+}
+
+/** Декодирует POSITION из BIN и сверяет реальные границы с метаданными accessor. */
+const readPositionBounds = (
+  accessor: NonNullable<GltfDocument["accessors"]>[number],
+  document: GltfDocument,
+  binary: Buffer,
+): PositionBounds => {
+  if (
+    accessor.componentType !== 5126
+    || accessor.type !== "VEC3"
+    || accessor.normalized === true
+    || !Number.isInteger(accessor.count)
+    || (accessor.count ?? 0) < 1
+    || !Number.isInteger(accessor.bufferView)
+  ) throw new Error("Accessor POSITION должен содержать двоичные FLOAT VEC3 координаты");
+  const view = document.bufferViews?.[accessor.bufferView as number];
+  if (!view || (view.buffer ?? 0) !== 0 || !Number.isInteger(view.byteLength) || (view.byteLength ?? 0) < 0) {
+    throw new Error("Accessor POSITION ссылается на отсутствующий или неподдерживаемый bufferView");
+  }
+  const viewStart = view.byteOffset ?? 0;
+  const viewLength = view.byteLength as number;
+  const accessorOffset = accessor.byteOffset ?? 0;
+  const stride = view.byteStride ?? 12;
+  const count = accessor.count as number;
+  if (
+    !Number.isInteger(viewStart) || viewStart < 0
+    || !Number.isInteger(accessorOffset) || accessorOffset < 0
+    || !Number.isInteger(stride) || stride < 12 || stride % 4 !== 0
+    || accessorOffset + (count - 1) * stride + 12 > viewLength
+    || viewStart + viewLength > binary.length
+  ) throw new Error("Данные accessor POSITION выходят за границы bufferView или BIN");
+
+  /** Фактические минимумы координат декодированных вершин. */
+  const min: [number, number, number] = [Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY];
+  /** Фактические максимумы координат декодированных вершин. */
+  const max: [number, number, number] = [Number.NEGATIVE_INFINITY, Number.NEGATIVE_INFINITY, Number.NEGATIVE_INFINITY];
+  for (let index = 0; index < count; index += 1) {
+    const vertexOffset = viewStart + accessorOffset + index * stride;
+    for (let axis = 0; axis < 3; axis += 1) {
+      const value = binary.readFloatLE(vertexOffset + axis * 4);
+      if (!Number.isFinite(value)) throw new Error("Accessor POSITION содержит неконечную координату");
+      min[axis] = Math.min(min[axis] ?? Number.POSITIVE_INFINITY, value);
+      max[axis] = Math.max(max[axis] ?? Number.NEGATIVE_INFINITY, value);
+    }
+  }
+  for (let axis = 0; axis < 3; axis += 1) {
+    const declaredMin = accessor.min?.[axis];
+    const declaredMax = accessor.max?.[axis];
+    if (
+      !Number.isFinite(declaredMin) || !Number.isFinite(declaredMax)
+      || Math.abs((declaredMin as number) - (min[axis] ?? Number.POSITIVE_INFINITY)) > 1e-6
+      || Math.abs((declaredMax as number) - (max[axis] ?? Number.NEGATIVE_INFINITY)) > 1e-6
+    ) throw new Error("Границы accessor POSITION не совпадают с фактическими координатами вершин");
+  }
+  return { min, max };
+};
+
 /** Проверяет длины GLB-контейнера, буфера и вложенных изображений. */
 export const inspectGlb = async (bytes: Buffer): Promise<GlbMetrics> => {
   if (bytes.length < 20 || bytes.toString("ascii", 0, 4) !== "glTF") throw new Error("Файл не является GLB 2.0");
@@ -542,11 +620,13 @@ export const inspectGlb = async (bytes: Buffer): Promise<GlbMetrics> => {
     offset += chunkLength;
   }
   if (offset !== bytes.length || !document || !binary || document.asset?.version !== "2.0") throw new Error("GLB не содержит корректные JSON и BIN части glTF 2.0");
-  if ((document.buffers?.[0]?.byteLength ?? 0) > binary.length) throw new Error("BIN-часть короче заявленного буфера");
-  const nodes = document.nodes ?? [];
-  const meshes = document.meshes ?? [];
-  const accessors = document.accessors ?? [];
-  const materials = document.materials ?? [];
+  const gltfDocument = document;
+  const glbBinary = binary;
+  if ((gltfDocument.buffers?.[0]?.byteLength ?? 0) > glbBinary.length) throw new Error("BIN-часть короче заявленного буфера");
+  const nodes = gltfDocument.nodes ?? [];
+  const meshes = gltfDocument.meshes ?? [];
+  const accessors = gltfDocument.accessors ?? [];
+  const materials = gltfDocument.materials ?? [];
   const minBounds = [Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY];
   const maxBounds = [Number.NEGATIVE_INFINITY, Number.NEGATIVE_INFINITY, Number.NEGATIVE_INFINITY];
   let triangleCount = 0;
@@ -566,12 +646,13 @@ export const inspectGlb = async (bytes: Buffer): Promise<GlbMetrics> => {
       const positionIndex = primitive.attributes?.POSITION;
       const position = positionIndex === undefined ? undefined : accessors[positionIndex];
       if (!position || position.min?.length !== 3 || position.max?.length !== 3) throw new Error(`Примитив узла ${nodeIndex} не имеет границ POSITION`);
+      const positionBounds = readPositionBounds(position, gltfDocument, glbBinary);
       const count = primitive.indices === undefined ? position.count : accessors[primitive.indices]?.count;
       if (count === undefined || count % 3 !== 0) throw new Error(`Число вершин примитива узла ${nodeIndex} не образует треугольники`);
       triangleCount += count / 3;
-      for (const x of [position.min[0] ?? 0, position.max[0] ?? 0]) {
-        for (const y of [position.min[1] ?? 0, position.max[1] ?? 0]) {
-          for (const z of [position.min[2] ?? 0, position.max[2] ?? 0]) {
+      for (const x of [positionBounds.min[0], positionBounds.max[0]]) {
+        for (const y of [positionBounds.min[1], positionBounds.max[1]]) {
+          for (const z of [positionBounds.min[2], positionBounds.max[2]]) {
             const point = transformPoint(matrix, [x, y, z]);
             for (let axis = 0; axis < 3; axis += 1) {
               minBounds[axis] = Math.min(minBounds[axis] ?? Number.POSITIVE_INFINITY, point[axis] ?? 0);
@@ -586,12 +667,12 @@ export const inspectGlb = async (bytes: Buffer): Promise<GlbMetrics> => {
     for (const child of node.children ?? []) visit(child, matrix, nextActive);
   }
   const identity = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
-  const activeScene = document.scenes?.[document.scene ?? 0];
+  const activeScene = gltfDocument.scenes?.[gltfDocument.scene ?? 0];
   if (!activeScene?.nodes?.length) throw new Error("В GLB отсутствует активная сцена с корневыми узлами");
   for (const rootNode of activeScene.nodes) visit(rootNode, identity, new Set());
   if (!frontAxis) throw new Error("GLB не содержит проверяемую лицевую ось экспортируемого mesh-узла");
-  const declaredTextures = document.textures ?? [];
-  const images = document.images ?? [];
+  const declaredTextures = gltfDocument.textures ?? [];
+  const images = gltfDocument.images ?? [];
   for (const [index, texture] of declaredTextures.entries()) {
     if (texture.source === undefined || !images[texture.source]) throw new Error(`Текстура glTF ${index} не ссылается на встроенное изображение`);
   }
@@ -600,12 +681,12 @@ export const inspectGlb = async (bytes: Buffer): Promise<GlbMetrics> => {
     /** Декодирует одно вложенное изображение и проверяет его MIME. */
     async (image) => {
     if (image.uri !== undefined || image.bufferView === undefined || !image.mimeType) throw new Error("GLB должен содержать только встроенные изображения с MIME-типом");
-    const view = document.bufferViews?.[image.bufferView];
+    const view = gltfDocument.bufferViews?.[image.bufferView];
     if (!view) throw new Error("Ссылка изображения на bufferView не найдена");
     const start = view.byteOffset ?? 0;
     const byteLength = view.byteLength;
     if (byteLength === undefined) throw new Error("Для встроенного изображения не задан размер bufferView");
-    const imageBytes = binary?.subarray(start, start + byteLength);
+    const imageBytes = glbBinary.subarray(start, start + byteLength);
     if (!imageBytes || imageBytes.length !== byteLength) throw new Error("Встроенное изображение обрезано в BIN-части");
     const metrics = await inspectRaster(imageBytes);
     const mimeType = metrics.format === "png" ? "image/png" : metrics.format === "jpeg" ? "image/jpeg" : "image/webp";

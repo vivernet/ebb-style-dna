@@ -67,6 +67,28 @@ def make_material(name: str, color: tuple[float, float, float, float], image: bp
     return material
 
 
+def appearance_from_instruction(instruction: str) -> dict[str, Any]:
+    """Преобразует поддерживаемые стилевые формулировки в параметры материалов."""
+    try:
+        value = json.loads(instruction)
+    except json.JSONDecodeError:
+        text = instruction
+    else:
+        rules = value.get("rules", []) if isinstance(value, dict) else []
+        text = " ".join(str(rule.get("text", "")) for rule in rules if isinstance(rule, dict))
+    lowered = text.casefold()
+    matte = "матов" in lowered or "matte" in lowered
+    warm_edge = ("тёп" in lowered or "тепл" in lowered or "warm" in lowered) and ("кром" in lowered or "edge" in lowered)
+    cool_shadow = ("холод" in lowered or "прохлад" in lowered or "cool" in lowered) and ("тен" in lowered or "shadow" in lowered)
+    return {
+        "enamelColor": (0.75, 0.42, 0.22, 1.0) if warm_edge else (0.48, 0.48, 0.48, 1.0),
+        "coatColor": (0.10, 0.25, 0.43, 1.0) if cool_shadow else (0.48, 0.48, 0.48, 1.0),
+        "rimColor": (0.95, 0.70, 0.34, 1.0) if warm_edge else (0.62, 0.62, 0.62, 1.0),
+        "shadowColor": (0.22, 0.31, 0.44, 1.0) if cool_shadow else (0.38, 0.38, 0.38, 1.0),
+        "roughness": 0.62 if matte else 0.20,
+    }
+
+
 def add_uv_sphere(name: str, location: tuple[float, float, float], scale: tuple[float, float, float], material: bpy.types.Material, segments: int = 32) -> bpy.types.Object:
     """Добавляет гладкую UV-сферу заданного размера и материала."""
     bpy.ops.mesh.primitive_uv_sphere_add(segments=segments, ring_count=20, location=location)
@@ -276,14 +298,14 @@ def build_variant(variant: dict[str, Any], output_root: Path) -> dict[str, str]:
     asset_directory = output_root / "assets" / variant["variantId"]
     asset_directory.mkdir(parents=True, exist_ok=True)
     texture_path = asset_directory / "roughness.png"
-    method = variant["styleInput"]["method"]
     replicate = int(variant["replicate"])
+    appearance = appearance_from_instruction(str(variant["styleInstruction"]))
     texture = build_texture(texture_path)
     materials = {
-        "enamel": make_material("Enamel", (0.75, 0.42, 0.22, 1.0) if method == "passport" else (0.38, 0.50, 0.72, 1.0), texture, 0.38),
-        "rim": make_material("WarmRim", (0.95, 0.70, 0.34, 1.0), texture, 0.31),
-        "clapper": make_material("CoolShadow", (0.22, 0.31, 0.44, 1.0), texture, 0.52),
-        "coat": make_material("Coat", (0.10, 0.25, 0.43, 1.0) if method == "passport" else (0.45, 0.18, 0.12, 1.0), texture, 0.44),
+        "enamel": make_material("Enamel", appearance["enamelColor"], texture, appearance["roughness"]),
+        "rim": make_material("WarmRim", appearance["rimColor"], texture, 0.31),
+        "clapper": make_material("CoolShadow", appearance["shadowColor"], texture, 0.52),
+        "coat": make_material("Coat", appearance["coatColor"], texture, appearance["roughness"]),
         "boots": make_material("Boots", (0.10, 0.08, 0.07, 1.0), texture, 0.57),
         "face": make_material("Face", (0.84, 0.51, 0.30, 1.0), texture, 0.48),
         "lantern": make_material("LanternGlass", (1.0, 0.75, 0.30, 1.0), texture, 0.22),

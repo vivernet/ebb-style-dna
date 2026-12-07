@@ -8,6 +8,7 @@ import {
   importStaticExternalReturn,
   prepareStaticExternalJob,
   createStaticPilot,
+  inspectGlb,
   sha256Bytes,
   validateStaticVisualAssessment,
   validateStaticVariantManifest,
@@ -31,6 +32,34 @@ afterEach(async () => {
 });
 
 describe("статические 3D-ассеты Plan-7", () => {
+  /** Отклоняет вершины GLB, если их двоичные координаты расходятся с заявленными границами. */
+  it("сверяет фактические POSITION-координаты с границами accessor", async () => {
+    const bytes = await readFile(join(dirname(variantManifest("bell-passport-v1")), "model.glb"));
+    let offset = 12;
+    let json: { accessors: Array<{ bufferView: number; count: number; byteOffset?: number }>; bufferViews: Array<{ byteOffset?: number; byteStride?: number }> } | undefined;
+    let binaryStart = -1;
+    while (offset + 8 <= bytes.length) {
+      const length = bytes.readUInt32LE(offset);
+      const type = bytes.readUInt32LE(offset + 4);
+      offset += 8;
+      if (type === 0x4e4f534a) json = JSON.parse(bytes.toString("utf8", offset, offset + length).replace(/[\u0000\u0020]+$/u, "")) as typeof json;
+      if (type === 0x004e4942) binaryStart = offset;
+      offset += length;
+    }
+    expect(json).toBeDefined();
+    expect(binaryStart).toBeGreaterThan(0);
+    const accessor = json?.accessors[0];
+    const view = accessor ? json?.bufferViews[accessor.bufferView] : undefined;
+    expect(accessor).toBeDefined();
+    expect(view).toBeDefined();
+    const start = binaryStart + (view?.byteOffset ?? 0) + (accessor?.byteOffset ?? 0);
+    const stride = view?.byteStride ?? 12;
+    for (let index = 0; index < (accessor?.count ?? 0); index += 1) {
+      bytes.fill(0, start + index * stride, start + index * stride + 12);
+    }
+    await expect(inspectGlb(bytes)).rejects.toThrow("Границы accessor POSITION не совпадают с фактическими координатами вершин");
+  });
+
   /** Проверяет восемь зафиксированных моделей и обратную совместимость прежнего handoff. */
   it("сверяет GLB/PNG восьми вариантов и сохраняет старый raster handoff", async () => {
     const root = resolve("examples/matte-enamel/static-3d/results");
