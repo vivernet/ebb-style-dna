@@ -59,8 +59,20 @@ def make_material(name: str, color: tuple[float, float, float, float], image: bp
     texture = nodes.new("ShaderNodeTexImage")
     texture.image = image
     grayscale = nodes.new("ShaderNodeRGBToBW")
+    center_texture = nodes.new("ShaderNodeMath")
+    center_texture.operation = "SUBTRACT"
+    center_texture.inputs[1].default_value = 0.7
+    scale_texture = nodes.new("ShaderNodeMath")
+    scale_texture.operation = "MULTIPLY"
+    scale_texture.inputs[1].default_value = 0.25
+    set_roughness = nodes.new("ShaderNodeMath")
+    set_roughness.operation = "ADD"
+    set_roughness.inputs[1].default_value = roughness
     material.node_tree.links.new(texture.outputs["Color"], grayscale.inputs["Color"])
-    material.node_tree.links.new(grayscale.outputs["Val"], shader.inputs["Roughness"])
+    material.node_tree.links.new(grayscale.outputs["Val"], center_texture.inputs[0])
+    material.node_tree.links.new(center_texture.outputs["Value"], scale_texture.inputs[0])
+    material.node_tree.links.new(scale_texture.outputs["Value"], set_roughness.inputs[0])
+    material.node_tree.links.new(set_roughness.outputs["Value"], shader.inputs["Roughness"])
     shader.inputs["Base Color"].default_value = color
     shader.inputs["Roughness"].default_value = roughness
     shader.inputs["Metallic"].default_value = 0.06 if "rim" in name else 0.0

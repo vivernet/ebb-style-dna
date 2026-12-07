@@ -55,6 +55,13 @@ const glbMetricsSchema = z.object({
     /** Размер по оси Z. */
     z: z.number().positive(),
   }).strict(),
+  /** Мировые границы mesh-геометрии после обхода узлов. */
+  bounds: z.object({
+    /** Минимальные мировые координаты X, Y, Z. */
+    min: z.tuple([z.number(), z.number(), z.number()]),
+    /** Максимальные мировые координаты X, Y, Z. */
+    max: z.tuple([z.number(), z.number(), z.number()]),
+  }).strict().optional(),
   /** Проверенные форматы и размеры встроенных текстур. */
   textures: z.array(z.object({
     /** MIME-тип изображения, объявленный в GLB. */
@@ -444,6 +451,13 @@ export interface GlbMetrics {
     /** Размер модели по Z в метрах. */
     z: number;
   };
+  /** Мировые границы геометрии, полученные из фактических вершин. */
+  bounds: {
+    /** Минимальные мировые координаты X, Y, Z. */
+    min: [number, number, number];
+    /** Максимальные мировые координаты X, Y, Z. */
+    max: [number, number, number];
+  };
   /** Лицевая ось, зафиксированная экспортируемым mesh-узлом. */
   frontAxis: string;
   /** Формат и размер каждой встроенной текстуры. */
@@ -705,6 +719,10 @@ export const inspectGlb = async (bytes: Buffer): Promise<GlbMetrics> => {
       y: (maxBounds[1] ?? 0) - (minBounds[1] ?? 0),
       z: (maxBounds[2] ?? 0) - (minBounds[2] ?? 0),
     },
+    bounds: {
+      min: [minBounds[0] ?? 0, minBounds[1] ?? 0, minBounds[2] ?? 0],
+      max: [maxBounds[0] ?? 0, maxBounds[1] ?? 0, maxBounds[2] ?? 0],
+    },
     textures,
   };
 };
@@ -720,6 +738,16 @@ const validateGlbAgainstProfile = async (bytes: Buffer, profile: Model3dProfile)
     if (Math.abs(actual - expected) / expected > tolerance) {
       throw new Error(`Размер GLB по оси ${axis} ${actual.toFixed(5)} м вне допуска ${profile.sizeTolerancePercent}% от ${expected} м`);
     }
+  }
+  if (profile.origin === "bottom-center") {
+    const bounds = metrics.bounds;
+    const centerX = (bounds.min[0] + bounds.max[0]) / 2;
+    const centerZ = (bounds.min[2] + bounds.max[2]) / 2;
+    if (
+      Math.abs(centerX) > profile.dimensions.x * tolerance
+      || Math.abs(bounds.min[1]) > profile.dimensions.y * tolerance
+      || Math.abs(centerZ) > profile.dimensions.z * tolerance
+    ) throw new Error("Положение GLB не соответствует началу координат bottom-center");
   }
   if (metrics.textures.length !== profile.textures.length) throw new Error(`Число текстур GLB ${metrics.textures.length} не совпадает с профилем ${profile.textures.length}`);
   for (const [index, expected] of profile.textures.entries()) {
@@ -746,7 +774,12 @@ export const validateStaticVariantManifest = async (manifestPath: string): Promi
   }
   const glb = await verifyArtifact(root, parsed.artifacts.glb);
   const metrics = await validateGlbAgainstProfile(glb, parsed.modelProfile);
-  if (JSON.stringify(metrics) !== JSON.stringify(parsed.artifacts.glbMetrics)) throw new Error("Метрики GLB в манифесте не совпадают с независимой повторной проверкой");
+  const { bounds: actualBounds, ...actualMetrics } = metrics;
+  const { bounds: recordedBounds, ...recordedMetrics } = parsed.artifacts.glbMetrics;
+  if (
+    JSON.stringify(actualMetrics) !== JSON.stringify(recordedMetrics)
+    || (recordedBounds !== undefined && JSON.stringify(actualBounds) !== JSON.stringify(recordedBounds))
+  ) throw new Error("Метрики GLB в манифесте не совпадают с независимой повторной проверкой");
   const sourceMetrics = parsed.artifacts.sourceMetrics;
   const comparisons: Array<[number, number, string]> = [
     [sourceMetrics.objectCount, metrics.nodeCount, "узлы"],
@@ -1037,33 +1070,56 @@ export const prepareStaticExternalJob = async (manifestPath: string, outputPath:
   const manifest = await validateStaticVariantManifest(manifestPath);
   const sourceRoot = dirname(resolve(manifestPath));
   const targetRoot = resolve(outputPath);
-  const requestManifestBytes = await readFile(resolve(manifestPath));
   await mkdir(targetRoot, { recursive: true });
   if ((await readdir(targetRoot)).length > 0) {
     throw new Error(`Каталог внешнего пакета уже содержит данные; используйте новый каталог: ${targetRoot}`);
   }
-  const sourceScenePath = resolvePackagePath(sourceRoot, manifest.artifacts.source.path);
-  const styleInputPath = resolvePackagePath(sourceRoot, manifest.styleInput.path);
+  /** Перемещает ссылку на неизменяемый файл запроса в отдельный каталог. */
+  const packageArtifact = (artifact: typeof manifest.artifacts.source) => ({ ...artifact, path: `request/${artifact.path}` });
+  const packageManifest: StaticVariantManifest = {
+    ...manifest,
+    styleInput: { ...manifest.styleInput, path: `request/${manifest.styleInput.path}` },
+    artifacts: {
+      ...manifest.artifacts,
+      source: packageArtifact(manifest.artifacts.source),
+      glb: packageArtifact(manifest.artifacts.glb),
+      frame: packageArtifact(manifest.artifacts.frame),
+      texture: packageArtifact(manifest.artifacts.texture),
+    },
+  };
+  const requestManifestBytes = Buffer.from(`${JSON.stringify(packageManifest, null, 2)}\n`, "utf8");
+  const requestSha = sha256Bytes(requestManifestBytes);
   await Promise.all([
-    copyFile(sourceScenePath, resolve(targetRoot, manifest.artifacts.source.path)),
-    copyFile(resolvePackagePath(sourceRoot, manifest.artifacts.glb.path), resolve(targetRoot, manifest.artifacts.glb.path)),
-    copyFile(resolvePackagePath(sourceRoot, manifest.artifacts.frame.path), resolve(targetRoot, manifest.artifacts.frame.path)),
-    copyFile(resolvePackagePath(sourceRoot, manifest.artifacts.texture.path), resolve(targetRoot, manifest.artifacts.texture.path)),
-    copyFile(styleInputPath, resolve(targetRoot, manifest.styleInput.path)),
-    copyFile(resolve(manifestPath), resolve(targetRoot, "request-manifest.json")),
+    packageManifest.artifacts.source.path,
+    packageManifest.artifacts.glb.path,
+    packageManifest.artifacts.frame.path,
+    packageManifest.artifacts.texture.path,
+    packageManifest.styleInput.path,
+  ].map(
+    /** Создаёт родительский каталог запроса перед копированием артефакта. */
+    (path) => mkdir(dirname(resolvePackagePath(targetRoot, path)), { recursive: true }),
+  ));
+  await Promise.all([
+    copyFile(resolvePackagePath(sourceRoot, manifest.artifacts.source.path), resolvePackagePath(targetRoot, packageManifest.artifacts.source.path)),
+    copyFile(resolvePackagePath(sourceRoot, manifest.artifacts.glb.path), resolvePackagePath(targetRoot, packageManifest.artifacts.glb.path)),
+    copyFile(resolvePackagePath(sourceRoot, manifest.artifacts.frame.path), resolvePackagePath(targetRoot, packageManifest.artifacts.frame.path)),
+    copyFile(resolvePackagePath(sourceRoot, manifest.artifacts.texture.path), resolvePackagePath(targetRoot, packageManifest.artifacts.texture.path)),
+    copyFile(resolvePackagePath(sourceRoot, manifest.styleInput.path), resolvePackagePath(targetRoot, packageManifest.styleInput.path)),
+    writeFile(resolve(targetRoot, "request-manifest.json"), requestManifestBytes),
   ]);
+  await validateStaticVariantManifest(resolve(targetRoot, "request-manifest.json"));
   const job = {
     schemaVersion: "1.0",
     planId: manifest.planId,
     variantId: manifest.variantId,
-    requestSha256: sha256Bytes(requestManifestBytes),
-    styleId: manifest.styleId,
-    revision: manifest.revision,
-    briefId: manifest.briefId,
-    styleInput: manifest.styleInput,
-    sourceScene: manifest.artifacts.source,
-    modelProfile: manifest.modelProfile,
-    frameProfile: manifest.frameProfile,
+    requestSha256: requestSha,
+    styleId: packageManifest.styleId,
+    revision: packageManifest.revision,
+    briefId: packageManifest.briefId,
+    styleInput: packageManifest.styleInput,
+    sourceScene: packageManifest.artifacts.source,
+    modelProfile: packageManifest.modelProfile,
+    frameProfile: packageManifest.frameProfile,
     expectedReturn: ["glb", "frame"],
     externalRenderingPerformed: false,
   };

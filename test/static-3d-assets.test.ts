@@ -3,6 +3,7 @@ import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import sharp from "sharp";
 import { createHandoff } from "../src/operations.js";
 import {
   importStaticExternalReturn,
@@ -25,6 +26,42 @@ const variantManifest = (variantId: string): string => resolve(
   variantId,
   "manifest.json",
 );
+
+/** Изменяет JSON glTF без изменения двоичных вершин, сохраняя валидную структуру GLB. */
+const mutateGlbJson = (bytes: Buffer, mutate: (document: Record<string, unknown>) => void): Buffer => {
+  const chunks: Array<{ type: number; bytes: Buffer }> = [];
+  let offset = 12;
+  while (offset + 8 <= bytes.length) {
+    const length = bytes.readUInt32LE(offset);
+    const type = bytes.readUInt32LE(offset + 4);
+    offset += 8;
+    const chunk = Buffer.from(bytes.subarray(offset, offset + length));
+    offset += length;
+    if (type === 0x4e4f534a) {
+      const document = JSON.parse(chunk.toString("utf8").replace(/[\u0000\u0020]+$/u, "")) as Record<string, unknown>;
+      mutate(document);
+      const encoded = Buffer.from(JSON.stringify(document), "utf8");
+      const padded = Buffer.alloc(Math.ceil(encoded.length / 4) * 4, 0x20);
+      encoded.copy(padded);
+      chunks.push({ type, bytes: padded });
+    } else {
+      chunks.push({ type, bytes: chunk });
+    }
+  }
+  const totalLength = 12 + chunks.reduce((sum, chunk) => sum + 8 + chunk.bytes.length, 0);
+  const result = Buffer.alloc(totalLength);
+  result.write("glTF", 0, "ascii");
+  result.writeUInt32LE(2, 4);
+  result.writeUInt32LE(totalLength, 8);
+  offset = 12;
+  for (const chunk of chunks) {
+    result.writeUInt32LE(chunk.bytes.length, offset);
+    result.writeUInt32LE(chunk.type, offset + 4);
+    chunk.bytes.copy(result, offset + 8);
+    offset += 8 + chunk.bytes.length;
+  }
+  return result;
+};
 
 /** Удаляет тестовые каталоги после завершения набора. */
 afterEach(async () => {
@@ -111,11 +148,23 @@ describe("статические 3D-ассеты Plan-7", () => {
       variantId: string;
       requestSha256: string;
     };
+    const requestManifest = JSON.parse(await readFile(join(jobDirectory, "request-manifest.json"), "utf8")) as {
+      artifacts: { glb: { path: string }; frame: { path: string } };
+    };
+    const [requestGlbBytes, requestFrameBytes] = await Promise.all([
+      readFile(join(jobDirectory, requestManifest.artifacts.glb.path)),
+      readFile(join(jobDirectory, requestManifest.artifacts.frame.path)),
+    ]);
+    const glbBytes = mutateGlbJson(requestGlbBytes, (document) => {
+      const materials = document.materials as Array<{ pbrMetallicRoughness: { baseColorFactor: number[] } }>;
+      materials[0]!.pbrMetallicRoughness.baseColorFactor[0] = 0.65;
+    });
+    const frameBytes = await sharp(requestFrameBytes).modulate({ brightness: 0.9 }).png().toBuffer();
     const returnDirectory = join(testRoot, "return");
     await cp(jobDirectory, returnDirectory, { recursive: true });
     const glbPath = join(returnDirectory, "model.glb");
     const framePath = join(returnDirectory, "frame.png");
-    const [glbBytes, frameBytes] = await Promise.all([readFile(glbPath), readFile(framePath)]);
+    await Promise.all([writeFile(glbPath, glbBytes), writeFile(framePath, frameBytes)]);
     const returnManifestPath = join(returnDirectory, "return-manifest.json");
     const returnManifest = {
       schemaVersion: "1.0",
@@ -132,12 +181,29 @@ describe("статические 3D-ассеты Plan-7", () => {
     const acceptedRoot = join(testRoot, "accepted");
     const acceptedPath = await importStaticExternalReturn(returnManifestPath, acceptedRoot);
     expect(await readFile(join(acceptedPath, "model.glb"))).toEqual(glbBytes);
+    expect(await readFile(join(acceptedPath, "frame.png"))).toEqual(frameBytes);
     const savedRequestBytes = await readFile(join(acceptedPath, "request-manifest.json"));
     const savedRequest = JSON.parse(savedRequestBytes.toString("utf8")) as { variantId: string };
     expect(savedRequest.variantId).toBe("bell-passport-v1");
     expect(sha256Bytes(savedRequestBytes)).toBe(job.requestSha256);
     expect(await importStaticExternalReturn(returnManifestPath, acceptedRoot)).toBe(acceptedPath);
 
+    const shiftedGlb = mutateGlbJson(glbBytes, (document) => {
+      const scenes = document.scenes as Array<{ nodes: number[] }>;
+      const nodes = document.nodes as Array<{ translation?: number[] }>;
+      const rootNode = scenes[0]!.nodes[0]!;
+      nodes[rootNode]!.translation = [100, 100, 100];
+    });
+    await writeFile(glbPath, shiftedGlb);
+    returnManifest.returnId = "off-origin-return";
+    returnManifest.files[0]!.sha256 = sha256Bytes(shiftedGlb);
+    await writeFile(returnManifestPath, `${JSON.stringify(returnManifest, null, 2)}\n`);
+    await expect(importStaticExternalReturn(returnManifestPath, acceptedRoot)).rejects.toThrow("bottom-center");
+
+    await writeFile(glbPath, glbBytes);
+    returnManifest.returnId = "external-check-v1";
+    returnManifest.files[0]!.sha256 = sha256Bytes(glbBytes);
+    await writeFile(returnManifestPath, `${JSON.stringify(returnManifest, null, 2)}\n`);
     const acceptedManifestPath = join(acceptedPath, "return-manifest.json");
     const acceptedManifest = JSON.parse(await readFile(acceptedManifestPath, "utf8")) as { requestSha256: string };
     acceptedManifest.requestSha256 = "e".repeat(64);
