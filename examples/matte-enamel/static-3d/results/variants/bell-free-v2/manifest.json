@@ -105,19 +105,19 @@
   "artifacts": {
     "source": {
       "path": "source.blend",
-      "sha256": "abcfad3b65c5a50afe3f24e1c4c54ac14c2c1a795c2f5386c6aa500b4e055c88"
+      "sha256": "055f890b98991165d567d6addad26c685455256ac5aabf1fb468ce29fb9e9f3c"
     },
     "glb": {
       "path": "model.glb",
-      "sha256": "69e7b55a5e5a7ea6a0f9d9ada8a529c533ba5e6ec445802a690b258eff4f41ed"
+      "sha256": "061f7d4635eaf5c3d2e940bd7f41e433773a5a32f1d262b9788db13db2b2f04c"
     },
     "frame": {
       "path": "frame.png",
-      "sha256": "ddc6d7fac948f7135da791e4e37fbd7e14b900567546f28faebbf121dcf8ac69"
+      "sha256": "ff0d1e98f50089602dda72a838d9b4681938424ef56675942bbfc983e40ecd32"
     },
     "texture": {
       "path": "roughness.png",
-      "sha256": "9bb2b343bd83ee896a1c8495fbdd354b086cae009ce14c6c1c8f9527d3f5d715"
+      "sha256": "f1932ed3b352ef5f4407cf6d1633dafea52b2b819780a27b5534cf02bbadd873"
     },
     "sourceMetrics": {
       "objectCount": 1,
@@ -137,6 +137,18 @@
         "x": 0.07000000029802322,
         "y": 0.07000000029802322,
         "z": 0.07000000029802322
+      },
+      "bounds": {
+        "min": [
+          -0.03500000014901161,
+          0,
+          -0.03500000014901161
+        ],
+        "max": [
+          0.03500000014901161,
+          0.07000000029802322,
+          0.03500000014901161
+        ]
       },
       "textures": [
         {

@@ -105,19 +105,19 @@
   "artifacts": {
     "source": {
       "path": "source.blend",
-      "sha256": "1e7f9d20642b6740716e52f2e3c19481d91b5cddcf209fe0f8af08326e7ba5f0"
+      "sha256": "2d63a420781ffc11a9a695c5fd8ac302a038e22c4748f52e8fe44adda3308725"
     },
     "glb": {
       "path": "model.glb",
-      "sha256": "8c6cb0cfaa7af8e5f5f6dee87df993c195cceedc48a0f27b59b667ef63c9528c"
+      "sha256": "6b98fcb181daec0a2eaabd29fd5395e5b28f363399ff90e867dce21107a8f626"
     },
     "frame": {
       "path": "frame.png",
-      "sha256": "73ef8fdaae383cd3f0ba0b9e48d783e496b46a051b7f48265644286fd25acb12"
+      "sha256": "ed64552557ad2968ef9b61dc04e8e02029ccfd6d906b22b49d973e712fbf6229"
     },
     "texture": {
       "path": "roughness.png",
-      "sha256": "9bb2b343bd83ee896a1c8495fbdd354b086cae009ce14c6c1c8f9527d3f5d715"
+      "sha256": "0a40079319a204cbc9d9afed298277f509abaa1098ba5642c50376df7e6982f5"
     },
     "sourceMetrics": {
       "objectCount": 1,
@@ -138,6 +138,18 @@
         "y": 0.4399999976158142,
         "z": 0.09999999776482582
       },
+      "bounds": {
+        "min": [
+          -0.08000000566244125,
+          0,
+          -0.05000000074505806
+        ],
+        "max": [
+          0.07999999821186066,
+          0.4399999976158142,
+          0.04999999701976776
+        ]
+      },
       "textures": [
         {
           "mimeType": "image/png",
@@ -156,7 +168,7 @@
         0,
         0
       ],
-      "nonOpaquePixels": 362736
+      "nonOpaquePixels": 362672
     }
   }
 }

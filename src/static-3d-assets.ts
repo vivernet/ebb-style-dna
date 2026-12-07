@@ -356,6 +356,29 @@ interface GltfPrimitive {
   material?: number;
 }
 
+/** Ссылка материала на одну glTF-текстуру. */
+interface GltfTextureInfo {
+  /** Индекс ресурса в массиве textures. */
+  index?: number;
+}
+
+/** Поддерживаемые ссылки материала на текстурные ресурсы glTF. */
+interface GltfMaterial {
+  /** PBR-слоты основного цвета и metallic-roughness. */
+  pbrMetallicRoughness?: {
+    /** Текстура базового цвета. */
+    baseColorTexture?: GltfTextureInfo;
+    /** Текстура металлических свойств и шероховатости. */
+    metallicRoughnessTexture?: GltfTextureInfo;
+  };
+  /** Текстура нормалей. */
+  normalTexture?: GltfTextureInfo;
+  /** Текстура окклюзии. */
+  occlusionTexture?: GltfTextureInfo;
+  /** Текстура свечения. */
+  emissiveTexture?: GltfTextureInfo;
+}
+
 /** Структурные поля JSON-документа glTF 2.0 внутри GLB. */
 interface GltfDocument {
   /** Версия формата файла glTF. */
@@ -397,7 +420,7 @@ interface GltfDocument {
     type?: string;
   }>;
   /** Материалы, назначаемые примитивам. */
-  materials?: unknown[];
+  materials?: GltfMaterial[];
   /** Описания изображений в буфере GLB. */
   images?: Array<{
     /** Внешний URI, который для автономного GLB запрещён. */
@@ -560,12 +583,20 @@ interface PositionBounds {
   max: [number, number, number];
 }
 
-/** Декодирует POSITION из BIN и сверяет реальные границы с метаданными accessor. */
-const readPositionBounds = (
+/** Декодированные координаты вершин и границы полного accessor. */
+interface PositionData {
+  /** Координаты всех вершин в локальном пространстве mesh. */
+  vertices: Array<[number, number, number]>;
+  /** Границы всех записей accessor, включая потенциально неиспользуемые. */
+  bounds: PositionBounds;
+}
+
+/** Проверяет границы accessor против фактических координат и возвращает вершины. */
+const readPositionData = (
   accessor: NonNullable<GltfDocument["accessors"]>[number],
   document: GltfDocument,
   binary: Buffer,
-): PositionBounds => {
+): PositionData => {
   if (
     accessor.componentType !== 5126
     || accessor.type !== "VEC3"
@@ -595,14 +626,19 @@ const readPositionBounds = (
   const min: [number, number, number] = [Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY];
   /** Фактические максимумы координат декодированных вершин. */
   const max: [number, number, number] = [Number.NEGATIVE_INFINITY, Number.NEGATIVE_INFINITY, Number.NEGATIVE_INFINITY];
+  /** Декодированные локальные координаты каждой вершины. */
+  const vertices: Array<[number, number, number]> = [];
   for (let index = 0; index < count; index += 1) {
     const vertexOffset = viewStart + accessorOffset + index * stride;
+    const vertex: [number, number, number] = [0, 0, 0];
     for (let axis = 0; axis < 3; axis += 1) {
       const value = binary.readFloatLE(vertexOffset + axis * 4);
       if (!Number.isFinite(value)) throw new Error("Accessor POSITION содержит неконечную координату");
       min[axis] = Math.min(min[axis] ?? Number.POSITIVE_INFINITY, value);
       max[axis] = Math.max(max[axis] ?? Number.NEGATIVE_INFINITY, value);
+      vertex[axis] = value;
     }
+    vertices.push(vertex);
   }
   for (let axis = 0; axis < 3; axis += 1) {
     const declaredMin = accessor.min?.[axis];
@@ -613,7 +649,89 @@ const readPositionBounds = (
       || Math.abs((declaredMax as number) - (max[axis] ?? Number.NEGATIVE_INFINITY)) > 1e-6
     ) throw new Error("Границы accessor POSITION не совпадают с фактическими координатами вершин");
   }
-  return { min, max };
+  return { vertices, bounds: { min, max } };
+};
+
+/** Декодирует UINT-индексы треугольников и проверяет их диапазоны accessor. */
+const readTriangleIndices = (
+  accessor: NonNullable<GltfDocument["accessors"]>[number],
+  document: GltfDocument,
+  binary: Buffer,
+  vertexCount: number,
+): number[] => {
+  if (
+    accessor.type !== "SCALAR"
+    || accessor.normalized === true
+    || !Number.isInteger(accessor.count)
+    || (accessor.count ?? 0) < 1
+    || !Number.isInteger(accessor.bufferView)
+    || ![5121, 5123, 5125].includes(accessor.componentType ?? 0)
+  ) throw new Error("Accessor индексов должен содержать двоичные unsigned SCALAR значения");
+  const view = document.bufferViews?.[accessor.bufferView as number];
+  if (!view || (view.buffer ?? 0) !== 0 || !Number.isInteger(view.byteLength) || (view.byteLength ?? 0) < 0) {
+    throw new Error("Accessor индексов ссылается на отсутствующий или неподдерживаемый bufferView");
+  }
+  const componentType = accessor.componentType as number;
+  const componentBytes = componentType === 5121 ? 1 : componentType === 5123 ? 2 : 4;
+  const viewStart = view.byteOffset ?? 0;
+  const viewLength = view.byteLength as number;
+  const accessorOffset = accessor.byteOffset ?? 0;
+  const count = accessor.count as number;
+  if (
+    view.byteStride !== undefined
+    || !Number.isInteger(viewStart) || viewStart < 0
+    || !Number.isInteger(accessorOffset) || accessorOffset < 0 || accessorOffset % componentBytes !== 0
+    || accessorOffset + count * componentBytes > viewLength
+    || viewStart + viewLength > binary.length
+  ) throw new Error("Данные accessor индексов выходят за границы bufferView или BIN");
+  const values: number[] = [];
+  let actualMin = Number.POSITIVE_INFINITY;
+  let actualMax = Number.NEGATIVE_INFINITY;
+  for (let index = 0; index < count; index += 1) {
+    const position = viewStart + accessorOffset + index * componentBytes;
+    const value = componentType === 5121
+      ? binary.readUInt8(position)
+      : componentType === 5123 ? binary.readUInt16LE(position) : binary.readUInt32LE(position);
+    if (value >= vertexCount) throw new Error(`Индекс треугольника ${value} выходит за число вершин ${vertexCount}`);
+    values.push(value);
+    actualMin = Math.min(actualMin, value);
+    actualMax = Math.max(actualMax, value);
+  }
+  if (
+    (accessor.min?.[0] !== undefined && accessor.min[0] !== actualMin)
+    || (accessor.max?.[0] !== undefined && accessor.max[0] !== actualMax)
+  ) throw new Error("Границы accessor индексов не совпадают с фактическими значениями");
+  return values;
+};
+
+/** Преобразует локальный вектор лицевой оси в мировую ось glTF. */
+const transformFrontAxis = (matrix: number[], axis: string): string => {
+  const vectorByAxis: Record<string, [number, number, number]> = {
+    "+X": [1, 0, 0], "-X": [-1, 0, 0],
+    "+Y": [0, 1, 0], "-Y": [0, -1, 0],
+    "+Z": [0, 0, 1], "-Z": [0, 0, -1],
+  };
+  const vector = vectorByAxis[axis];
+  if (!vector) throw new Error(`Неизвестная лицевая ось GLB: ${axis}`);
+  const world = [
+    (matrix[0] ?? 0) * vector[0] + (matrix[4] ?? 0) * vector[1] + (matrix[8] ?? 0) * vector[2],
+    (matrix[1] ?? 0) * vector[0] + (matrix[5] ?? 0) * vector[1] + (matrix[9] ?? 0) * vector[2],
+    (matrix[2] ?? 0) * vector[0] + (matrix[6] ?? 0) * vector[1] + (matrix[10] ?? 0) * vector[2],
+  ];
+  const length = Math.hypot(...world);
+  if (!Number.isFinite(length) || length < 1e-12) throw new Error("Преобразование GLB выродило лицевую ось");
+  const normalized = world.map(
+    /** Нормализует координаты мировой лицевой оси. */
+    (component) => component / length,
+  );
+  const dominant = normalized.reduce(
+    /** Находит компонент мировой оси с наибольшей абсолютной величиной. */
+    (best, value, index, values) => Math.abs(value) > Math.abs(values[best] ?? 0) ? index : best,
+    0,
+  );
+  if (Math.abs(normalized[dominant] ?? 0) < 0.999) throw new Error("После преобразований GLB лицевая ось не совпадает с главной осью мира");
+  const axisName = ["X", "Y", "Z"][dominant] ?? "Z";
+  return `${(normalized[dominant] ?? 1) < 0 ? "-" : "+"}${axisName}`;
 };
 
 /** Проверяет длины GLB-контейнера, буфера и вложенных изображений. */
@@ -653,28 +771,63 @@ export const inspectGlb = async (bytes: Buffer): Promise<GlbMetrics> => {
     const matrix = multiplyMatrices(parentMatrix, nodeMatrix(node));
     const mesh = node.mesh === undefined ? undefined : meshes[node.mesh];
     if (node.mesh !== undefined && !mesh) throw new Error(`Индекс mesh узла ${nodeIndex} не найден`);
-    if (node.mesh !== undefined && node.extras?.frontAxis) frontAxis = node.extras.frontAxis;
+    if (node.mesh !== undefined && node.extras?.frontAxis) {
+      const transformedAxis = transformFrontAxis(matrix, node.extras.frontAxis);
+      if (frontAxis !== undefined && frontAxis !== transformedAxis) throw new Error("GLB содержит меши с разными мировыми лицевыми осями");
+      frontAxis = transformedAxis;
+    }
     for (const primitive of mesh?.primitives ?? []) {
       if (primitive.material === undefined || !materials[primitive.material]) throw new Error(`Узел ${nodeIndex} имеет примитив без корректного материала`);
       if ((primitive.mode ?? 4) !== 4) throw new Error(`Узел ${nodeIndex} использует неподдерживаемый тип примитива`);
       const positionIndex = primitive.attributes?.POSITION;
       const position = positionIndex === undefined ? undefined : accessors[positionIndex];
       if (!position || position.min?.length !== 3 || position.max?.length !== 3) throw new Error(`Примитив узла ${nodeIndex} не имеет границ POSITION`);
-      const positionBounds = readPositionBounds(position, gltfDocument, glbBinary);
-      const count = primitive.indices === undefined ? position.count : accessors[primitive.indices]?.count;
-      if (count === undefined || count % 3 !== 0) throw new Error(`Число вершин примитива узла ${nodeIndex} не образует треугольники`);
-      triangleCount += count / 3;
-      for (const x of [positionBounds.min[0], positionBounds.max[0]]) {
-        for (const y of [positionBounds.min[1], positionBounds.max[1]]) {
-          for (const z of [positionBounds.min[2], positionBounds.max[2]]) {
-            const point = transformPoint(matrix, [x, y, z]);
-            for (let axis = 0; axis < 3; axis += 1) {
-              minBounds[axis] = Math.min(minBounds[axis] ?? Number.POSITIVE_INFINITY, point[axis] ?? 0);
-              maxBounds[axis] = Math.max(maxBounds[axis] ?? Number.NEGATIVE_INFINITY, point[axis] ?? 0);
-            }
+      const positionData = readPositionData(position, gltfDocument, glbBinary);
+      const indexAccessor = primitive.indices === undefined ? undefined : accessors[primitive.indices];
+      if (primitive.indices !== undefined && !indexAccessor) throw new Error(`Accessor индексов узла ${nodeIndex} не найден`);
+      const indices = primitive.indices === undefined
+        ? positionData.vertices.map(
+          /** Использует все вершины последовательного неиндексированного примитива. */
+          (_vertex, index) => index,
+        )
+        : readTriangleIndices(indexAccessor as NonNullable<GltfDocument["accessors"]>[number], gltfDocument, glbBinary, positionData.vertices.length);
+      if (indices.length === 0 || indices.length % 3 !== 0) throw new Error(`Число индексов примитива узла ${nodeIndex} не образует треугольники`);
+      triangleCount += indices.length / 3;
+      let nonDegenerateTriangles = 0;
+      for (let index = 0; index < indices.length; index += 3) {
+        const triangleIndices = [indices[index], indices[index + 1], indices[index + 2]];
+        if (triangleIndices.some(
+          /** Определяет отсутствующие индексы в треугольнике. */
+          (vertexIndex) => vertexIndex === undefined,
+        )) throw new Error("Accessor содержит неполный треугольник");
+        const points = triangleIndices.map(
+          /** Преобразует координаты индексированной вершины в мировые. */
+          (vertexIndex) => {
+            const local = positionData.vertices[vertexIndex as number];
+            if (!local) throw new Error(`Вершина треугольника ${String(vertexIndex)} не найдена`);
+            return transformPoint(matrix, local);
+          },
+        );
+        const a = points[0] as [number, number, number];
+        const b = points[1] as [number, number, number];
+        const c = points[2] as [number, number, number];
+        const ab = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+        const ac = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+        const cross = [
+          (ab[1] ?? 0) * (ac[2] ?? 0) - (ab[2] ?? 0) * (ac[1] ?? 0),
+          (ab[2] ?? 0) * (ac[0] ?? 0) - (ab[0] ?? 0) * (ac[2] ?? 0),
+          (ab[0] ?? 0) * (ac[1] ?? 0) - (ab[1] ?? 0) * (ac[0] ?? 0),
+        ];
+        const edgeScale = Math.max(Math.hypot(...ab), Math.hypot(...ac), 1e-12);
+        if (Math.hypot(...cross) > edgeScale * edgeScale * 1e-12) nonDegenerateTriangles += 1;
+        for (const point of points) {
+          for (let axis = 0; axis < 3; axis += 1) {
+            minBounds[axis] = Math.min(minBounds[axis] ?? Number.POSITIVE_INFINITY, point[axis] ?? 0);
+            maxBounds[axis] = Math.max(maxBounds[axis] ?? Number.NEGATIVE_INFINITY, point[axis] ?? 0);
           }
         }
       }
+      if (nonDegenerateTriangles === 0) throw new Error(`Примитив узла ${nodeIndex} содержит только вырожденные треугольники`);
     }
     const nextActive = new Set(active);
     nextActive.add(nodeIndex);
@@ -689,6 +842,20 @@ export const inspectGlb = async (bytes: Buffer): Promise<GlbMetrics> => {
   const images = gltfDocument.images ?? [];
   for (const [index, texture] of declaredTextures.entries()) {
     if (texture.source === undefined || !images[texture.source]) throw new Error(`Текстура glTF ${index} не ссылается на встроенное изображение`);
+  }
+  /** Проверяет, что слот материала ссылается на существующую текстуру. */
+  function validateMaterialTexture(info: GltfTextureInfo | undefined, materialIndex: number, slot: string): void {
+    if (info === undefined) return;
+    if (!Number.isInteger(info.index) || info.index === undefined || !declaredTextures[info.index]) {
+      throw new Error(`Материал glTF ${materialIndex} ссылается на отсутствующую текстуру в слоте ${slot}`);
+    }
+  }
+  for (const [materialIndex, material] of materials.entries()) {
+    validateMaterialTexture(material.pbrMetallicRoughness?.baseColorTexture, materialIndex, "baseColorTexture");
+    validateMaterialTexture(material.pbrMetallicRoughness?.metallicRoughnessTexture, materialIndex, "metallicRoughnessTexture");
+    validateMaterialTexture(material.normalTexture, materialIndex, "normalTexture");
+    validateMaterialTexture(material.occlusionTexture, materialIndex, "occlusionTexture");
+    validateMaterialTexture(material.emissiveTexture, materialIndex, "emissiveTexture");
   }
 
   const textures = await Promise.all((document.images ?? []).map(

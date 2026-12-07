@@ -63,6 +63,22 @@ const mutateGlbJson = (bytes: Buffer, mutate: (document: Record<string, unknown>
   return result;
 };
 
+/** Извлекает JSON-сцену из контейнера GLB для проверки экспортированных материалов. */
+const readGlbDocument = (bytes: Buffer): Record<string, unknown> => {
+  let offset = 12;
+  while (offset + 8 <= bytes.length) {
+    const length = bytes.readUInt32LE(offset);
+    const type = bytes.readUInt32LE(offset + 4);
+    offset += 8;
+    if (length > bytes.length - offset) throw new Error("Повреждённая длина части GLB в тесте");
+    if (type === 0x4e4f534a) {
+      return JSON.parse(bytes.toString("utf8", offset, offset + length).replace(/[\u0000\u0020]+$/u, "")) as Record<string, unknown>;
+    }
+    offset += length;
+  }
+  throw new Error("JSON-часть GLB не найдена в тестовом файле");
+};
+
 /** Удаляет тестовые каталоги после завершения набора. */
 afterEach(async () => {
   await Promise.all(temporaryRoots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
@@ -97,6 +113,52 @@ describe("статические 3D-ассеты Plan-7", () => {
     await expect(inspectGlb(bytes)).rejects.toThrow("Границы accessor POSITION не совпадают с фактическими координатами вершин");
   });
 
+  /** Отклоняет примитивы со схлопнутыми индексами и слоты материалов с неверными ссылками. */
+  it("проверяет бинарные индексы и ссылки текстур материалов", async () => {
+    const source = await readFile(join(dirname(variantManifest("keeper-passport-v1")), "model.glb"));
+    const corruptedIndices = Buffer.from(source);
+    let offset = 12;
+    let document: {
+      meshes: Array<{ primitives: Array<{ indices: number }> }>;
+      accessors: Array<{ bufferView: number; count: number; componentType: number; byteOffset?: number }>;
+      bufferViews: Array<{ byteOffset?: number }>;
+    } | undefined;
+    let binaryStart = -1;
+    while (offset + 8 <= corruptedIndices.length) {
+      const length = corruptedIndices.readUInt32LE(offset);
+      const type = corruptedIndices.readUInt32LE(offset + 4);
+      offset += 8;
+      if (type === 0x4e4f534a) document = JSON.parse(corruptedIndices.toString("utf8", offset, offset + length).replace(/[\u0000\u0020]+$/u, "")) as typeof document;
+      if (type === 0x004e4942) binaryStart = offset;
+      offset += length;
+    }
+    const indexAccessor = document?.accessors[document.meshes[0]!.primitives[0]!.indices];
+    const indexView = indexAccessor ? document?.bufferViews[indexAccessor.bufferView] : undefined;
+    const componentBytes = indexAccessor?.componentType === 5121 ? 1 : indexAccessor?.componentType === 5123 ? 2 : 4;
+    const indexStart = binaryStart + (indexView?.byteOffset ?? 0) + (indexAccessor?.byteOffset ?? 0);
+    for (let index = 0; index < (indexAccessor?.count ?? 0); index += 1) {
+      corruptedIndices.fill(0, indexStart + index * componentBytes, indexStart + (index + 1) * componentBytes);
+    }
+    await expect(inspectGlb(corruptedIndices)).rejects.toThrow("только вырожденные треугольники");
+
+    const badMaterial = mutateGlbJson(source, (json) => {
+      const materials = json.materials as Array<{ pbrMetallicRoughness: { metallicRoughnessTexture: { index: number } } }>;
+      materials[0]!.pbrMetallicRoughness.metallicRoughnessTexture.index = 999;
+    });
+    await expect(inspectGlb(badMaterial)).rejects.toThrow("ссылается на отсутствующую текстуру");
+  });
+
+  /** Проверяет лицевую ось после мирового поворота корневого узла. */
+  it("учитывает вращение узлов при вычислении лицевой оси", async () => {
+    const source = await readFile(join(dirname(variantManifest("keeper-passport-v1")), "model.glb"));
+    const rotated = mutateGlbJson(source, (json) => {
+      const scenes = json.scenes as Array<{ nodes: number[] }>;
+      const nodes = json.nodes as Array<{ rotation?: number[] }>;
+      nodes[scenes[0]!.nodes[0]!]!.rotation = [0, 1, 0, 0];
+    });
+    await expect(inspectGlb(rotated)).resolves.toMatchObject({ frontAxis: "-Z" });
+  });
+
   /** Проверяет восемь зафиксированных моделей и обратную совместимость прежнего handoff. */
   it("сверяет GLB/PNG восьми вариантов и сохраняет старый raster handoff", async () => {
     const root = resolve("examples/matte-enamel/static-3d/results");
@@ -113,6 +175,15 @@ describe("статические 3D-ассеты Plan-7", () => {
       expect(checked.artifacts.glbMetrics.imageCount).toBe(1);
       expect(checked.artifacts.glbMetrics.frontAxis).toBe("+Z");
       expect(checked.artifacts.frameMetrics.cornerAlpha).toEqual([0, 0, 0, 0]);
+      if (variant.id === "bell-free-v1" || variant.id === "keeper-free-v1") {
+        const document = readGlbDocument(await readFile(join(root, "variants", variant.id, "model.glb")));
+        const materials = document.materials as Array<{ name: string; pbrMetallicRoughness: { baseColorFactor: number[] } }>;
+        if (variant.id === "bell-free-v1") {
+          expect(materials.find((material) => material.name === "Enamel")?.pbrMetallicRoughness.baseColorFactor).toEqual([0.75, expect.closeTo(0.42), expect.closeTo(0.22), 1]);
+        } else {
+          expect(materials.find((material) => material.name === "Coat")?.pbrMetallicRoughness.baseColorFactor).toEqual([expect.closeTo(0.10), 0.25, expect.closeTo(0.43), 1]);
+        }
+      }
       const review = await validateStaticVisualAssessment(
         join(root, "variants", variant.id, "visual-assessment.json"),
       );
