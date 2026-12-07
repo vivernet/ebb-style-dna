@@ -653,6 +653,7 @@ export const inspectAnimatedGlb = async (bytes: Buffer, requireAnimation = true)
   if (skins.length !== 1) throw new Error(`Ожидался один skin, получено ${skins.length}`);
   const skin = skins[0];
   if (!skin?.joints?.length || skin.inverseBindMatrices === undefined) throw new Error("Skin не содержит joints или inverseBindMatrices");
+  const jointCount = skin.joints.length;
   const meshes = document.meshes ?? [];
   meshes.forEach(/** Проверяет, что каждый взвешенный mesh подключён к объявленному skin. */ (mesh, meshIndex) => {
     const hasSkinAttributes = mesh.primitives?.some(/** Находит skin-атрибуты геометрии. */ (primitive) => primitive.attributes?.JOINTS_0 !== undefined || primitive.attributes?.WEIGHTS_0 !== undefined) ?? false;
@@ -689,6 +690,9 @@ export const inspectAnimatedGlb = async (bytes: Buffer, requireAnimation = true)
       for (let vertexIndex = 0; vertexIndex < jointRows.length; vertexIndex += 1) {
         const rowJoints = jointRows[vertexIndex] ?? [];
         const rowWeights = weightRows[vertexIndex] ?? [];
+        if (rowJoints.some(/** Проверяет индекс каждого влияния в skin. */ (jointIndex) => !Number.isInteger(jointIndex) || jointIndex < 0 || jointIndex >= jointCount)) {
+          throw new Error(`Индекс сустава vertex ${vertexIndex} выходит за диапазон [0, ${jointCount})`);
+        }
         const sum = rowWeights.reduce(/** Обрабатывает значение текущего шага. */ (total, weight) => total + weight, 0);
         if (rowWeights.some(/** Обрабатывает значение текущего шага. */ (weight) => !Number.isFinite(weight) || weight < 0) || Math.abs(sum - 1) > 0.02) {
           throw new Error(`Некорректные веса vertex ${vertexIndex}: сумма ${sum}`);

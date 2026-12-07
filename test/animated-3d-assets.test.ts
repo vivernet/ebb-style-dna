@@ -4,12 +4,17 @@ import { inspectAnimatedGlb } from "../src/animated-3d-assets.js";
 const boneNames = ["root", "spine", "neck", "head", "upper_arm.L", "upper_arm.R", "forearm.R", "hand.R"];
 
 /** Собирает минимальный корректный GLB для регрессионной проверки skin и POSITION. */
-const createSkinnedGlb = (options: { position?: [number, number, number]; meshSkin?: number } = {}): Buffer => {
+const createSkinnedGlb = (options: {
+  position?: [number, number, number];
+  meshSkin?: number;
+  jointIndices?: [number, number, number, number];
+  weights?: [number, number, number, number];
+} = {}): Buffer => {
   const binary = Buffer.alloc(544);
   const position = options.position ?? [0, 0, 0];
   position.forEach((value, index) => binary.writeFloatLE(value, index * 4));
-  binary.set([6, 7, 0, 0], 12);
-  [0.5, 0.5, 0, 0].forEach((value, index) => binary.writeFloatLE(value, 16 + index * 4));
+  binary.set(options.jointIndices ?? [6, 7, 0, 0], 12);
+  (options.weights ?? [0.5, 0.5, 0, 0]).forEach((value, index) => binary.writeFloatLE(value, 16 + index * 4));
   for (let matrix = 0; matrix < 8; matrix += 1) {
     for (let diagonal = 0; diagonal < 4; diagonal += 1) binary.writeFloatLE(1, 32 + matrix * 64 + (diagonal * 4 + diagonal) * 4);
   }
@@ -62,5 +67,10 @@ describe("animated GLB validation", () => {
 
   it("rejects non-finite vertex positions in exported GLB", async () => {
     await expect(inspectAnimatedGlb(createSkinnedGlb({ position: [Number.NaN, 0, 0], meshSkin: 0 }), false)).rejects.toThrow("POSITION содержит нечисловые координаты");
+  });
+
+  it("rejects JOINTS_0 indices outside the skin joint range", async () => {
+    const glb = createSkinnedGlb({ meshSkin: 0, jointIndices: [6, 7, 255, 0], weights: [0.25, 0.5, 0.25, 0] });
+    await expect(inspectAnimatedGlb(glb, false)).rejects.toThrow("Индекс сустава vertex 0 выходит за диапазон [0, 8)");
   });
 });
