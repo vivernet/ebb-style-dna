@@ -66,16 +66,16 @@ export const animatedBrowserReportSchema = z.object({
       loadMs: z.number().nonnegative(),
       /** Размер GLB payload с встроенными текстурами. */
       payloadBytes: z.number().int().nonnegative(),
-      /** p95 временных интервалов кадра при совместном воспроизведении. */
+      /** p95 временных интервалов кадра в отдельном изолированном прогоне. */
       p95FrameMs: z.number().nonnegative(),
     }).strict(),
     /** Пререндеренная последовательность кадров. */
     prerender: z.object({
-      /** Время от WIN до первого видимого PNG кадра после загрузки и декодирования серии. */
+      /** Время от WIN до первого видимого PNG кадра после его загрузки и декодирования. */
       loadMs: z.number().nonnegative(),
       /** Общий размер PNG sequence. */
       payloadBytes: z.number().int().nonnegative(),
-      /** p95 временных интервалов кадра при совместном воспроизведении. */
+      /** p95 временных интервалов кадра в отдельном изолированном прогоне. */
       p95FrameMs: z.number().nonnegative(),
     }).strict(),
   }).strict(),
@@ -701,36 +701,75 @@ export const inspectAnimatedGlb = async (bytes: Buffer, requireAnimation = true)
   const nodeByName = new Map(nodes.map(/** Обрабатывает значение текущего шага. */ (node, index) => [node.name ?? "", index]));
   const forearmNode = nodeByName.get("forearm.R");
   if (forearmNode === undefined) throw new Error("Узел forearm.R не найден в GLB");
-  const channel = animation?.channels?.find(/** Обрабатывает значение текущего шага. */ (item) => item.target.node === forearmNode && item.target.path === "rotation");
+  if ((animation.channels?.length ?? 0) === 0 || (animation.samplers?.length ?? 0) === 0) throw new Error("Клип lantern-swing не содержит animation channels/samplers");
+  const forearmRotationChannels = animation.channels?.filter(/** Находит rotation channels предплечья для проверки однозначности. */ (item) => item.target.node === forearmNode && item.target.path === "rotation") ?? [];
+  if (forearmRotationChannels.length !== 1) throw new Error(`Клип должен содержать один rotation channel forearm.R, найдено ${forearmRotationChannels.length}`);
+  const channel = forearmRotationChannels[0];
   const sampler = channel && animation?.samplers?.[channel.sampler];
   if (!channel || !sampler) throw new Error("Клип не содержит rotation channel forearm.R");
+  if ((sampler.interpolation ?? "LINEAR") !== "LINEAR") throw new Error(`Sampler forearm.R использует ${sampler.interpolation}, ожидалась LINEAR интерполяция`);
   const times = readAccessor(document, binary, sampler.input);
   const rotations = readAccessor(document, binary, sampler.output);
-  if (times.length !== rotations.length || times.length < 3) throw new Error("Число animation inputs/outputs некорректно");
+  if (times.length !== rotations.length || times.length < 5) throw new Error(`Число animation inputs/outputs некорректно: ${times.length}/${rotations.length}`);
+  if (times.some(/** Проверяет конечность и возрастание временных выборок. */ (row, index) => !Number.isFinite(row[0]) || (index > 0 && (row[0] ?? 0) <= (times[index - 1]?.[0] ?? 0)))) throw new Error("Времена ключей forearm.R должны быть конечными и строго возрастающими");
   const firstTime = times[0]?.[0] ?? Number.NaN;
   const lastTime = times[times.length - 1]?.[0] ?? Number.NaN;
-  if (Math.abs(firstTime) > 1e-4 || Math.abs(lastTime - 2) > 0.01) throw new Error(`Длительность клипа ${lastTime - firstTime}с не равна 2с`);
-  const sampleRotation = /** Обрабатывает значение текущего шага. */ (time: number): number[] => {
-    const index = times.findIndex(/** Обрабатывает значение текущего шага. */ (row) => Math.abs((row[0] ?? -100) - time) < 1e-3);
-    if (index < 0) throw new Error(`Клип не содержит контрольную временную выборку ${time}с`);
-    const quaternion = rotations[index];
+  if (firstTime > 1 / 24 + 1e-3 || Math.abs(lastTime - 2) > 0.01) throw new Error(`Временной диапазон клипа ${firstTime}–${lastTime}с должен покрывать [0, 2]с`);
+  const expectedTimes = [0, 0.5, 1, 1.5, 2];
+  if (expectedTimes.some(/** Ищет каждую контрольную временную выборку. */ (time) => !times.some(/** Сверяет baked sample с контрольным моментом. */ (row) => Math.abs((row[0] ?? Number.NaN) - time) <= 1 / 24 + 1e-3))) throw new Error(`В клипе отсутствует одна из контрольных выборок: ${JSON.stringify(times)}`);
+  const sampleRotation = /** Интерполирует quaternion с тем же LINEAR режимом, что требует glTF. */ (time: number): number[] => {
+    let right = times.findIndex(/** Находит правую границу временного интервала. */ (row) => (row[0] ?? Infinity) >= time);
+    if (right < 0) right = times.length - 1;
+    const left = Math.max(0, right - 1);
+    const leftTime = times[left]?.[0] ?? time;
+    const rightTime = times[right]?.[0] ?? time;
+    const amount = rightTime === leftTime ? 0 : Math.max(0, Math.min(1, (time - leftTime) / (rightTime - leftTime)));
+    const a = rotations[left];
+    const b = rotations[right];
+    if (!a || !b || a.length !== 4 || b.length !== 4) throw new Error(`Некорректный quaternion при выборке ${time}с`);
+    const dot = a.reduce(/** Вычисляет скалярное произведение для выбора кратчайшей дуги. */ (sum, value, index) => sum + value * (b[index] ?? 0), 0);
+    const sign = dot < 0 ? -1 : 1;
+    const quaternion = a.map(/** Смешивает компоненты соседних quaternion ключей. */ (value, index) => value * (1 - amount) + (b[index] ?? 0) * amount * sign);
     if (!quaternion || quaternion.length !== 4 || quaternion.some(/** Обрабатывает значение текущего шага. */ (value) => !Number.isFinite(value))) throw new Error(`Некорректный quaternion на ${time}с`);
     return quaternion;
   };
-  const start = sampleRotation(0);
-  const keyAngles = [0.5, 1, 1.5, 2].map(/** Обрабатывает значение текущего шага. */ (time) => {
+  const neutral = nodes[forearmNode]?.rotation ?? sampleRotation(1);
+  const expectedAngles = [0, 15, 0, -15, 0];
+  const keyAngles = expectedTimes.map(/** Возвращает подписанный локальный Y угол относительно neutral. */ (time) => {
     const current = sampleRotation(time);
-    const dot = Math.abs(current.reduce(/** Обрабатывает значение текущего шага. */ (sum, component, index) => sum + component * (start[index] ?? 0), 0));
-    return 2 * Math.acos(Math.min(1, dot)) * 180 / Math.PI;
+    const sx = -(neutral[0] ?? 0), sy = -(neutral[1] ?? 0), sz = -(neutral[2] ?? 0), sw = neutral[3] ?? 1;
+    const cx = current[0] ?? 0, cy = current[1] ?? 0, cz = current[2] ?? 0, cw = current[3] ?? 1;
+    let dx = sw * cx + sx * cw + sy * cz - sz * cy;
+    let dy = sw * cy - sx * cz + sy * cw + sz * cx;
+    let dz = sw * cz + sx * cy - sy * cx + sz * cw;
+    let dw = sw * cw - sx * cx - sy * cy - sz * cz;
+    const length = Math.hypot(dx, dy, dz, dw);
+    if (!Number.isFinite(length) || length < 0.999 || length > 1.001) throw new Error(`Кватернион forearm.R на ${time}с не является нормированным`);
+    dx /= length; dy /= length; dz /= length; dw /= length;
+    if (dw < 0) { dx = -dx; dy = -dy; dz = -dz; dw = -dw; }
+    if (Math.max(Math.abs(dx), Math.abs(dz)) > 0.005) throw new Error(`forearm.R на ${time}с повёрнут не только вокруг локальной Y`);
+    return 2 * Math.atan2(dy, dw) * 180 / Math.PI;
   });
-  if (keyAngles[0] === undefined || keyAngles[2] === undefined || keyAngles[0] < 10 || keyAngles[2] < 10) {
-    throw new Error(`forearm.R канал не выполняет пиковое движение: ${JSON.stringify(keyAngles)}`);
+  for (const [index, actual] of keyAngles.entries()) {
+    const expected = expectedAngles[index] ?? Number.NaN;
+    if (Math.abs(actual - expected) > 0.25) throw new Error(`forearm.R на ${expectedTimes[index]}с имеет Y угол ${actual.toFixed(3)}°, ожидалось ${expected}°`);
+  }
+  for (const item of animation.channels ?? []) {
+    const itemSampler = animation.samplers?.[item.sampler];
+    if (!itemSampler) throw new Error("Animation channel ссылается на отсутствующий sampler");
+    const itemTimes = readAccessor(document, binary, itemSampler.input);
+    const itemValues = readAccessor(document, binary, itemSampler.output);
+    if (itemTimes.length !== itemValues.length || itemTimes.some(/** Проверяет конечность времени sampler. */ (row) => row.some(/** Проверяет конечность компонента времени. */ (value) => !Number.isFinite(value))) || itemValues.some(/** Проверяет конечность значений sampler. */ (row) => row.some(/** Проверяет конечность компонента значения. */ (value) => !Number.isFinite(value)))) throw new Error("Animation sampler содержит неверные или нечисловые accessor данные");
+    if (item.target.node === forearmNode && item.target.path === "rotation") continue;
+    const target = nodes[item.target.node];
+    const rest = item.target.path === "translation" ? target?.translation ?? [0, 0, 0] : item.target.path === "rotation" ? target?.rotation ?? [0, 0, 0, 1] : item.target.path === "scale" ? target?.scale ?? [1, 1, 1] : undefined;
+    if (!rest || itemValues.some(/** Сравнивает выборку с rest transform узла. */ (row) => row.some(/** Проверяет компоненту rest transform. */ (value, index) => Math.abs(value - (rest[index] ?? 0)) > 1e-4))) throw new Error(`Клип неожиданно анимирует ${target?.name ?? item.target.node}.${item.target.path}`);
   }
   return {
     joints,
     weightedPrimitives,
     animationCount: animations.length,
-    durationSeconds: lastTime - firstTime,
+    durationSeconds: lastTime,
     materialNames,
     imageCount: document.images?.length ?? 0,
     maximumWeightSumDelta,
@@ -1072,6 +1111,7 @@ export const createAnimatedPilot = async (
       seam: await animatedArtifact(outputRoot, "seam.png"),
       blenderReport: await animatedArtifact(outputRoot, "blender-report.json"),
     };
+    const glbRestProfile = extractGlbRestProfile(await readGlbAsset(join(outputRoot, "rigged.glb")), Object.keys(report.rig.topology));
     const manifest = animatedVariantManifestSchema.parse({
       schemaVersion: "1.0",
       planId: "plan-8",
@@ -1085,7 +1125,8 @@ export const createAnimatedPilot = async (
         vertexCount: report.rig.vertexCount,
         maximumInfluencesPerVertex: report.rig.maximumInfluencesPerVertex,
         materialNames: report.rig.materialNames,
-        ...extractGlbRestProfile(await readGlbAsset(join(outputRoot, "rigged.glb")), Object.keys(report.rig.topology)),
+        glbRestTransforms: glbRestProfile.transforms,
+        inverseBindMatrices: glbRestProfile.inverseBindMatrices,
       },
       animation: {
         clipName: report.clipName,

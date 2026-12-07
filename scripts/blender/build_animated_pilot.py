@@ -294,7 +294,9 @@ def create_animation(armature: bpy.types.Object) -> bpy.types.Action:
     armature.animation_data.action = action
     forearm = armature.pose.bones["forearm.R"]
     forearm.rotation_mode = "XYZ"
-    keys = [(0, 0), (12, 15), (24, 0), (36, -15), (48, 0)]
+    # Blender's glTF exporter starts resampling at frame 1, so retain a neutral
+    # guard key there while preserving the five specified control keys.
+    keys = [(0, 0), (1, 0), (12, 15), (24, 0), (36, -15), (48, 0)]
     for frame, angle in keys:
         forearm.rotation_euler = (0.0, math.radians(angle), 0.0)
         forearm.keyframe_insert(data_path="rotation_euler", index=1, frame=frame, group="forearm.R")
