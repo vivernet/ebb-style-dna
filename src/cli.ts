@@ -10,6 +10,7 @@ import { EditorStore } from "./editor-store.js";
 import { importExecutionResponse, recoverInterruptedExecutions } from "./execution.js";
 import { runOpenAiAttempt } from "./openai-adapter.js";
 import { runMcpServer } from "./mcp.js";
+import { createStaticPilot, importStaticExternalReturn, prepareStaticExternalJob, validateStaticVariantManifest, validateStaticVisualAssessment } from "./static-3d-assets.js";
 
 /** Извлекает значения и переключатели из аргументов вложенной команды. */
 const parseOptions = (args: string[]): Map<string, string | true> => {
@@ -217,9 +218,51 @@ async function main(args: string[]): Promise<void> {
     await runReferenceCommand(args.slice(1));
     return;
   }
+  if (args[0] === "static-3d") {
+    const [action, ...rest] = args.slice(1);
+    if (action === "pilot") {
+      const [passportPath, descriptionsPath, outputPath] = rest;
+      if (!passportPath || !descriptionsPath || !outputPath || rest.length !== 3) {
+        throw new Error("Использование: static-3d pilot <passport.json> <free-descriptions.json> <каталог-вывода>");
+      }
+      const variants = await createStaticPilot(passportPath, descriptionsPath, outputPath);
+      process.stdout.write(`${JSON.stringify({ count: variants.length, variants: variants.map(
+        /** Сокращает публичный вывод пилота до ID и метода слота. */
+        ({ variantId, briefId, method }) => ({ variantId, briefId, method }),
+      ) }, null, 2)}\n`);
+      return;
+    }
+    if (action === "validate") {
+      const [manifestPath, ...unexpected] = rest;
+      if (!manifestPath || unexpected.length > 0) throw new Error("Использование: static-3d validate <variant-manifest.json>");
+      const manifest = await validateStaticVariantManifest(manifestPath);
+      process.stdout.write(`${JSON.stringify({ variantId: manifest.variantId, glb: manifest.artifacts.glbMetrics, frame: manifest.artifacts.frameMetrics }, null, 2)}\n`);
+      return;
+    }
+    if (action === "assess") {
+      const [assessmentPath, ...unexpected] = rest;
+      if (!assessmentPath || unexpected.length > 0) throw new Error("Использование: static-3d assess <visual-assessment.json>");
+      const assessment = await validateStaticVisualAssessment(assessmentPath);
+      process.stdout.write(`${JSON.stringify({ variantId: assessment.variantId, technicalStatus: assessment.technicalStatus, ownerDecision: assessment.ownerDecision, viewer: assessment.viewer }, null, 2)}\n`);
+      return;
+    }
+    if (action === "prepare-return") {
+      const [manifestPath, outputPath, ...unexpected] = rest;
+      if (!manifestPath || !outputPath || unexpected.length > 0) throw new Error("Использование: static-3d prepare-return <variant-manifest.json> <каталог-пакета>");
+      process.stdout.write(`${await prepareStaticExternalJob(manifestPath, outputPath)}\n`);
+      return;
+    }
+    if (action === "import-return") {
+      const [returnManifestPath, acceptedRoot, ...unexpected] = rest;
+      if (!returnManifestPath || !acceptedRoot || unexpected.length > 0) throw new Error("Использование: static-3d import-return <return-manifest.json> <каталог-принятых-версий>");
+      process.stdout.write(`${await importStaticExternalReturn(returnManifestPath, acceptedRoot)}\n`);
+      return;
+    }
+    throw new Error("Использование: static-3d <pilot|validate|assess|prepare-return|import-return> ...");
+  }
   const [command, file, briefId] = args;
   if (!command || !file || !["validate", "describe", "handoff"].includes(command)) {
-    throw new Error("Использование: ebb-style-dna <validate|describe|handoff> <passport.json> [brief-id], serve [--data-dir <path>] [--port <port>], execution <export|get|import|run|start|fail> ... или mcp --data-dir <path>");
+    throw new Error("Использование: ebb-style-dna <validate|describe|handoff> <passport.json> [brief-id], serve [--data-dir <path>] [--port <port>], execution <export|get|import|run|start|fail> ..., static-3d <pilot|validate|assess|prepare-return|import-return> ... или mcp --data-dir <path>");
   }
   const raw = await readFile(file, "utf8");
   let input: unknown;

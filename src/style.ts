@@ -54,6 +54,110 @@ export const outputProfileSchema = z.object({
   },
 );
 
+/** Профиль статической модели и рендер-кадра для glTF 2.0. */
+export const model3dProfileSchema = z.object({
+  /** Формат сериализованной статической модели. */
+  format: z.literal("GLB"),
+  /** Единицы мировых координат; текущая версия поддерживает метры. */
+  units: z.literal("meter"),
+  /** Положение начала координат; модель центрируется по X/Z и опирается на плоскость Y=0. */
+  origin: z.literal("bottom-center"),
+  /** Вертикальная ось glTF. */
+  upAxis: z.literal("Y"),
+  /** Лицевая ось модели в координатах glTF. */
+  frontAxis: z.enum(["+Z", "-Z"]),
+  /** Контрольные габариты модели в метрах после экспорта. */
+  dimensions: z.object({
+    /** Размер по оси X в метрах. */
+    x: z.number().positive(),
+    /** Размер по оси Y в метрах. */
+    y: z.number().positive(),
+    /** Размер по оси Z в метрах. */
+    z: z.number().positive(),
+  }).strict(),
+  /** Максимальная относительная погрешность размеров в процентах. */
+  sizeTolerancePercent: z.number().positive().max(1),
+  /** Ожидаемые текстурные изображения, встроенные в GLB. */
+  textures: z.array(z.object({
+    /** Стабильный идентификатор текстуры профиля. */
+    id: z.string().min(1),
+    /** MIME-тип текстуры. */
+    mimeType: z.enum(["image/png", "image/jpeg"]),
+    /** Точная ширина текстуры в пикселях. */
+    width: z.number().int().positive(),
+    /** Точная высота текстуры в пикселях. */
+    height: z.number().int().positive(),
+  }).strict()).min(1),
+  /** Параметры основной камеры пререндера. */
+  camera: z.object({
+    /** Название контрольного ракурса. */
+    view: z.literal("front-three-quarter"),
+    /** Высота камеры над горизонталью в градусах. */
+    elevationDegrees: z.number().min(0).max(90),
+    /** Отклонение камеры от фронтальной оси в градусах. */
+    azimuthDegrees: z.number().min(-90).max(90),
+    /** Ортографический масштаб сцены в метрах. */
+    orthographicScale: z.number().positive(),
+  }).strict(),
+  /** Профиль PNG-кадра для 3D-ассета; отделён от исторического raster-профиля брифа. */
+  render: z.object({
+    /** Формат кадра статической модели. */
+    format: z.literal("PNG"),
+    /** Ширина кадра в пикселях. */
+    width: z.number().int().positive(),
+    /** Высота кадра в пикселях. */
+    height: z.number().int().positive(),
+    /** Прозрачность фона кадра. */
+    background: z.enum(["transparent", "opaque"]),
+    /** Движок Blender для воспроизводимого вывода. */
+    engine: z.literal("BLENDER_EEVEE_NEXT"),
+    /** Преобразование цвета в Blender. */
+    viewTransform: z.literal("AgX"),
+    /** Состояние трассировки лучей. */
+    rayTracing: z.literal(false),
+    /** Процент от целевого разрешения; 100 означает точный размер профиля. */
+    resolutionPercentage: z.literal(100),
+    /** Режим цвета PNG, RGBA сохраняет требуемую прозрачность. */
+    colorMode: z.literal("RGBA"),
+    /** Число сэмплов сглаживания для кадра. */
+    samples: z.number().int().positive().max(4096),
+    /** Экспозиция сцены в ступенях EV. */
+    exposure: z.number().min(-10).max(10),
+    /** Цвет окружения RGBA в линейном пространстве от 0 до 1. */
+    worldColor: z.tuple([z.number().min(0).max(1), z.number().min(0).max(1), z.number().min(0).max(1), z.number().min(0).max(1)]),
+    /** Яркость окружения; ноль отключает вклад окружения. */
+    worldStrength: z.number().min(0).max(1),
+    /** Параметры основных площадных источников света. */
+    lights: z.object({
+      /** Тёплый ключевой свет слева сверху. */
+      key: z.object({
+        /** Положение центра источника в координатах Blender, метры. */
+        position: z.tuple([z.number(), z.number(), z.number()]),
+        /** Цвет RGB в линейном пространстве от 0 до 1. */
+        color: z.tuple([z.number().min(0).max(1), z.number().min(0).max(1), z.number().min(0).max(1)]),
+        /** Мощность источника в ваттах. */
+        energy: z.number().positive(),
+        /** Диаметр площадного источника в метрах. */
+        size: z.number().positive(),
+      }).strict(),
+      /** Холодный заполняющий свет справа снизу. */
+      fill: z.object({
+        /** Положение центра источника в координатах Blender, метры. */
+        position: z.tuple([z.number(), z.number(), z.number()]),
+        /** Цвет RGB в линейном пространстве от 0 до 1. */
+        color: z.tuple([z.number().min(0).max(1), z.number().min(0).max(1), z.number().min(0).max(1)]),
+        /** Мощность источника в ваттах. */
+        energy: z.number().positive(),
+        /** Диаметр площадного источника в метрах. */
+        size: z.number().positive(),
+      }).strict(),
+    }).strict(),
+  }).strict(),
+}).strict();
+
+/** Тип профиля статической модели, выведенный из его схемы. */
+export type Model3dProfile = z.infer<typeof model3dProfileSchema>;
+
 /** Бриф нового объекта с категорией, выходным профилем и критериями. */
 export const styleBriefSchema = z.object({
   /** Стабильный идентификатор задания. */
@@ -64,6 +168,8 @@ export const styleBriefSchema = z.object({
   subject: z.string().min(1),
   /** Машиночитаемые требования к выходному файлу. */
   profile: outputProfileSchema,
+  /** Опциональный профиль статической 3D-модели. */
+  model3d: model3dProfileSchema.optional(),
   /** Условия приёмки результата, если заданы. */
   acceptance: z.string().optional(),
   /** Явно разрешает отправить зарегистрированный исходник для правки. По умолчанию передача запрещена. */

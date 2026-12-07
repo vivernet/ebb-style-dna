@@ -1,0 +1,736 @@
+{
+  "schemaVersion": "1.0",
+  "planId": "plan-7",
+  "styleId": "matte-enamel",
+  "revision": 1,
+  "variants": [
+    {
+      "variantId": "bell-passport-v1",
+      "briefId": "bell",
+      "method": "passport",
+      "replicate": 1,
+      "profile": {
+        "format": "GLB",
+        "units": "meter",
+        "origin": "bottom-center",
+        "upAxis": "Y",
+        "frontAxis": "+Z",
+        "dimensions": {
+          "x": 0.07,
+          "y": 0.07,
+          "z": 0.07
+        },
+        "sizeTolerancePercent": 1,
+        "textures": [
+          {
+            "id": "roughness",
+            "mimeType": "image/png",
+            "width": 256,
+            "height": 256
+          }
+        ],
+        "camera": {
+          "view": "front-three-quarter",
+          "elevationDegrees": 16,
+          "azimuthDegrees": 22,
+          "orthographicScale": 0.12
+        },
+        "render": {
+          "format": "PNG",
+          "width": 512,
+          "height": 512,
+          "background": "transparent",
+          "engine": "BLENDER_EEVEE_NEXT",
+          "viewTransform": "AgX",
+          "rayTracing": false,
+          "resolutionPercentage": 100,
+          "colorMode": "RGBA",
+          "samples": 64,
+          "exposure": -0.5,
+          "worldColor": [
+            0.06,
+            0.08,
+            0.12,
+            1
+          ],
+          "worldStrength": 0.08,
+          "lights": {
+            "key": {
+              "position": [
+                -0.8,
+                -1.3,
+                1.8
+              ],
+              "color": [
+                1,
+                0.78,
+                0.56
+              ],
+              "energy": 75,
+              "size": 0.9
+            },
+            "fill": {
+              "position": [
+                0.9,
+                0.5,
+                -0.25
+              ],
+              "color": [
+                0.38,
+                0.58,
+                1
+              ],
+              "energy": 6,
+              "size": 1.2
+            }
+          }
+        }
+      },
+      "styleInput": {
+        "method": "passport",
+        "id": "handoff-bell-r1",
+        "revision": 1,
+        "path": "variants/bell-passport-v1/handoff.json",
+        "sha256": "ffa0414b87a507fed515c4824ad88cddabd69338c6a49a7a07987ef0e72eb2b6"
+      },
+      "styleInstruction": "{\n  \"schemaVersion\": \"0.1-draft\",\n  \"styleId\": \"matte-enamel\",\n  \"revision\": 1,\n  \"brief\": {\n    \"id\": \"bell\",\n    \"category\": \"symbol\",\n    \"subject\": \"Маячный колокол с хорошо видимым языком под раструбом\",\n    \"profile\": {\n      \"format\": \"PNG\",\n      \"width\": 512,\n      \"height\": 512,\n      \"background\": \"transparent\"\n    },\n    \"model3d\": {\n      \"format\": \"GLB\",\n      \"units\": \"meter\",\n      \"origin\": \"bottom-center\",\n      \"upAxis\": \"Y\",\n      \"frontAxis\": \"+Z\",\n      \"dimensions\": {\n        \"x\": 0.07,\n        \"y\": 0.07,\n        \"z\": 0.07\n      },\n      \"sizeTolerancePercent\": 1,\n      \"textures\": [\n        {\n          \"id\": \"roughness\",\n          \"mimeType\": \"image/png\",\n          \"width\": 256,\n          \"height\": 256\n        }\n      ],\n      \"camera\": {\n        \"view\": \"front-three-quarter\",\n        \"elevationDegrees\": 16,\n        \"azimuthDegrees\": 22,\n        \"orthographicScale\": 0.12\n      },\n      \"render\": {\n        \"format\": \"PNG\",\n        \"width\": 512,\n        \"height\": 512,\n        \"background\": \"transparent\",\n        \"engine\": \"BLENDER_EEVEE_NEXT\",\n        \"viewTransform\": \"AgX\",\n        \"rayTracing\": false,\n        \"resolutionPercentage\": 100,\n        \"colorMode\": \"RGBA\",\n        \"samples\": 64,\n        \"exposure\": -0.5,\n        \"worldColor\": [\n          0.06,\n          0.08,\n          0.12,\n          1\n        ],\n        \"worldStrength\": 0.08,\n        \"lights\": {\n          \"key\": {\n            \"position\": [\n              -0.8,\n              -1.3,\n              1.8\n            ],\n            \"color\": [\n              1,\n              0.78,\n              0.56\n            ],\n            \"energy\": 75,\n            \"size\": 0.9\n          },\n          \"fill\": {\n            \"position\": [\n              0.9,\n              0.5,\n              -0.25\n            ],\n            \"color\": [\n              0.38,\n              0.58,\n              1\n            ],\n            \"energy\": 6,\n            \"size\": 1.2\n          }\n        }\n      }\n    },\n    \"acceptance\": \"Язык колокола различим в ячейке 64 × 64.\"\n  },\n  \"rules\": [\n    {\n      \"id\": \"G1\",\n      \"scope\": \"all\",\n      \"text\": \"Основной мягкий блик слева сверху, тень холодная справа снизу.\"\n    },\n    {\n      \"id\": \"G2\",\n      \"scope\": \"all\",\n      \"text\": \"Используй матовую эмаль, две ступени тона и тёплую светлую кромку.\"\n    },\n    {\n      \"id\": \"S1\",\n      \"scope\": \"symbol\",\n      \"text\": \"Сохрани читаемость ключевой детали в ячейке 64 × 64.\"\n    }\n  ],\n  \"sha256\": \"7c629df911a5201e6009529b8934eb4620f738dcefabbaf806e4e75dbe47f70a\"\n}\n"
+    },
+    {
+      "variantId": "bell-passport-v2",
+      "briefId": "bell",
+      "method": "passport",
+      "replicate": 2,
+      "profile": {
+        "format": "GLB",
+        "units": "meter",
+        "origin": "bottom-center",
+        "upAxis": "Y",
+        "frontAxis": "+Z",
+        "dimensions": {
+          "x": 0.07,
+          "y": 0.07,
+          "z": 0.07
+        },
+        "sizeTolerancePercent": 1,
+        "textures": [
+          {
+            "id": "roughness",
+            "mimeType": "image/png",
+            "width": 256,
+            "height": 256
+          }
+        ],
+        "camera": {
+          "view": "front-three-quarter",
+          "elevationDegrees": 16,
+          "azimuthDegrees": 22,
+          "orthographicScale": 0.12
+        },
+        "render": {
+          "format": "PNG",
+          "width": 512,
+          "height": 512,
+          "background": "transparent",
+          "engine": "BLENDER_EEVEE_NEXT",
+          "viewTransform": "AgX",
+          "rayTracing": false,
+          "resolutionPercentage": 100,
+          "colorMode": "RGBA",
+          "samples": 64,
+          "exposure": -0.5,
+          "worldColor": [
+            0.06,
+            0.08,
+            0.12,
+            1
+          ],
+          "worldStrength": 0.08,
+          "lights": {
+            "key": {
+              "position": [
+                -0.8,
+                -1.3,
+                1.8
+              ],
+              "color": [
+                1,
+                0.78,
+                0.56
+              ],
+              "energy": 75,
+              "size": 0.9
+            },
+            "fill": {
+              "position": [
+                0.9,
+                0.5,
+                -0.25
+              ],
+              "color": [
+                0.38,
+                0.58,
+                1
+              ],
+              "energy": 6,
+              "size": 1.2
+            }
+          }
+        }
+      },
+      "styleInput": {
+        "method": "passport",
+        "id": "handoff-bell-r1",
+        "revision": 1,
+        "path": "variants/bell-passport-v2/handoff.json",
+        "sha256": "ffa0414b87a507fed515c4824ad88cddabd69338c6a49a7a07987ef0e72eb2b6"
+      },
+      "styleInstruction": "{\n  \"schemaVersion\": \"0.1-draft\",\n  \"styleId\": \"matte-enamel\",\n  \"revision\": 1,\n  \"brief\": {\n    \"id\": \"bell\",\n    \"category\": \"symbol\",\n    \"subject\": \"Маячный колокол с хорошо видимым языком под раструбом\",\n    \"profile\": {\n      \"format\": \"PNG\",\n      \"width\": 512,\n      \"height\": 512,\n      \"background\": \"transparent\"\n    },\n    \"model3d\": {\n      \"format\": \"GLB\",\n      \"units\": \"meter\",\n      \"origin\": \"bottom-center\",\n      \"upAxis\": \"Y\",\n      \"frontAxis\": \"+Z\",\n      \"dimensions\": {\n        \"x\": 0.07,\n        \"y\": 0.07,\n        \"z\": 0.07\n      },\n      \"sizeTolerancePercent\": 1,\n      \"textures\": [\n        {\n          \"id\": \"roughness\",\n          \"mimeType\": \"image/png\",\n          \"width\": 256,\n          \"height\": 256\n        }\n      ],\n      \"camera\": {\n        \"view\": \"front-three-quarter\",\n        \"elevationDegrees\": 16,\n        \"azimuthDegrees\": 22,\n        \"orthographicScale\": 0.12\n      },\n      \"render\": {\n        \"format\": \"PNG\",\n        \"width\": 512,\n        \"height\": 512,\n        \"background\": \"transparent\",\n        \"engine\": \"BLENDER_EEVEE_NEXT\",\n        \"viewTransform\": \"AgX\",\n        \"rayTracing\": false,\n        \"resolutionPercentage\": 100,\n        \"colorMode\": \"RGBA\",\n        \"samples\": 64,\n        \"exposure\": -0.5,\n        \"worldColor\": [\n          0.06,\n          0.08,\n          0.12,\n          1\n        ],\n        \"worldStrength\": 0.08,\n        \"lights\": {\n          \"key\": {\n            \"position\": [\n              -0.8,\n              -1.3,\n              1.8\n            ],\n            \"color\": [\n              1,\n              0.78,\n              0.56\n            ],\n            \"energy\": 75,\n            \"size\": 0.9\n          },\n          \"fill\": {\n            \"position\": [\n              0.9,\n              0.5,\n              -0.25\n            ],\n            \"color\": [\n              0.38,\n              0.58,\n              1\n            ],\n            \"energy\": 6,\n            \"size\": 1.2\n          }\n        }\n      }\n    },\n    \"acceptance\": \"Язык колокола различим в ячейке 64 × 64.\"\n  },\n  \"rules\": [\n    {\n      \"id\": \"G1\",\n      \"scope\": \"all\",\n      \"text\": \"Основной мягкий блик слева сверху, тень холодная справа снизу.\"\n    },\n    {\n      \"id\": \"G2\",\n      \"scope\": \"all\",\n      \"text\": \"Используй матовую эмаль, две ступени тона и тёплую светлую кромку.\"\n    },\n    {\n      \"id\": \"S1\",\n      \"scope\": \"symbol\",\n      \"text\": \"Сохрани читаемость ключевой детали в ячейке 64 × 64.\"\n    }\n  ],\n  \"sha256\": \"7c629df911a5201e6009529b8934eb4620f738dcefabbaf806e4e75dbe47f70a\"\n}\n"
+    },
+    {
+      "variantId": "bell-free-v1",
+      "briefId": "bell",
+      "method": "free-description",
+      "replicate": 1,
+      "profile": {
+        "format": "GLB",
+        "units": "meter",
+        "origin": "bottom-center",
+        "upAxis": "Y",
+        "frontAxis": "+Z",
+        "dimensions": {
+          "x": 0.07,
+          "y": 0.07,
+          "z": 0.07
+        },
+        "sizeTolerancePercent": 1,
+        "textures": [
+          {
+            "id": "roughness",
+            "mimeType": "image/png",
+            "width": 256,
+            "height": 256
+          }
+        ],
+        "camera": {
+          "view": "front-three-quarter",
+          "elevationDegrees": 16,
+          "azimuthDegrees": 22,
+          "orthographicScale": 0.12
+        },
+        "render": {
+          "format": "PNG",
+          "width": 512,
+          "height": 512,
+          "background": "transparent",
+          "engine": "BLENDER_EEVEE_NEXT",
+          "viewTransform": "AgX",
+          "rayTracing": false,
+          "resolutionPercentage": 100,
+          "colorMode": "RGBA",
+          "samples": 64,
+          "exposure": -0.5,
+          "worldColor": [
+            0.06,
+            0.08,
+            0.12,
+            1
+          ],
+          "worldStrength": 0.08,
+          "lights": {
+            "key": {
+              "position": [
+                -0.8,
+                -1.3,
+                1.8
+              ],
+              "color": [
+                1,
+                0.78,
+                0.56
+              ],
+              "energy": 75,
+              "size": 0.9
+            },
+            "fill": {
+              "position": [
+                0.9,
+                0.5,
+                -0.25
+              ],
+              "color": [
+                0.38,
+                0.58,
+                1
+              ],
+              "energy": 6,
+              "size": 1.2
+            }
+          }
+        }
+      },
+      "styleInput": {
+        "method": "free-description",
+        "id": "free-description-bell",
+        "revision": 1,
+        "path": "variants/bell-free-v1/free-description.txt",
+        "sha256": "f3012d2320bcbba531419aede5b09c49f662293047f04e0b4e0b3c5088fda668"
+      },
+      "styleInstruction": "Сделай маячный колокол компактным предметом с мягкой эмалевой поверхностью, двумя ясными ступенями тона и тёплой светлой кромкой. Слева сверху нужен мягкий блик, справа снизу — холодная тень. Язык должен оставаться хорошо различимым в маленьком игровом размере."
+    },
+    {
+      "variantId": "bell-free-v2",
+      "briefId": "bell",
+      "method": "free-description",
+      "replicate": 2,
+      "profile": {
+        "format": "GLB",
+        "units": "meter",
+        "origin": "bottom-center",
+        "upAxis": "Y",
+        "frontAxis": "+Z",
+        "dimensions": {
+          "x": 0.07,
+          "y": 0.07,
+          "z": 0.07
+        },
+        "sizeTolerancePercent": 1,
+        "textures": [
+          {
+            "id": "roughness",
+            "mimeType": "image/png",
+            "width": 256,
+            "height": 256
+          }
+        ],
+        "camera": {
+          "view": "front-three-quarter",
+          "elevationDegrees": 16,
+          "azimuthDegrees": 22,
+          "orthographicScale": 0.12
+        },
+        "render": {
+          "format": "PNG",
+          "width": 512,
+          "height": 512,
+          "background": "transparent",
+          "engine": "BLENDER_EEVEE_NEXT",
+          "viewTransform": "AgX",
+          "rayTracing": false,
+          "resolutionPercentage": 100,
+          "colorMode": "RGBA",
+          "samples": 64,
+          "exposure": -0.5,
+          "worldColor": [
+            0.06,
+            0.08,
+            0.12,
+            1
+          ],
+          "worldStrength": 0.08,
+          "lights": {
+            "key": {
+              "position": [
+                -0.8,
+                -1.3,
+                1.8
+              ],
+              "color": [
+                1,
+                0.78,
+                0.56
+              ],
+              "energy": 75,
+              "size": 0.9
+            },
+            "fill": {
+              "position": [
+                0.9,
+                0.5,
+                -0.25
+              ],
+              "color": [
+                0.38,
+                0.58,
+                1
+              ],
+              "energy": 6,
+              "size": 1.2
+            }
+          }
+        }
+      },
+      "styleInput": {
+        "method": "free-description",
+        "id": "free-description-bell",
+        "revision": 1,
+        "path": "variants/bell-free-v2/free-description.txt",
+        "sha256": "f3012d2320bcbba531419aede5b09c49f662293047f04e0b4e0b3c5088fda668"
+      },
+      "styleInstruction": "Сделай маячный колокол компактным предметом с мягкой эмалевой поверхностью, двумя ясными ступенями тона и тёплой светлой кромкой. Слева сверху нужен мягкий блик, справа снизу — холодная тень. Язык должен оставаться хорошо различимым в маленьком игровом размере."
+    },
+    {
+      "variantId": "keeper-passport-v1",
+      "briefId": "keeper",
+      "method": "passport",
+      "replicate": 1,
+      "profile": {
+        "format": "GLB",
+        "units": "meter",
+        "origin": "bottom-center",
+        "upAxis": "Y",
+        "frontAxis": "+Z",
+        "dimensions": {
+          "x": 0.16,
+          "y": 0.44,
+          "z": 0.1
+        },
+        "sizeTolerancePercent": 1,
+        "textures": [
+          {
+            "id": "roughness",
+            "mimeType": "image/png",
+            "width": 256,
+            "height": 256
+          }
+        ],
+        "camera": {
+          "view": "front-three-quarter",
+          "elevationDegrees": 13,
+          "azimuthDegrees": 22,
+          "orthographicScale": 0.56
+        },
+        "render": {
+          "format": "PNG",
+          "width": 512,
+          "height": 1024,
+          "background": "transparent",
+          "engine": "BLENDER_EEVEE_NEXT",
+          "viewTransform": "AgX",
+          "rayTracing": false,
+          "resolutionPercentage": 100,
+          "colorMode": "RGBA",
+          "samples": 64,
+          "exposure": -0.5,
+          "worldColor": [
+            0.06,
+            0.08,
+            0.12,
+            1
+          ],
+          "worldStrength": 0.08,
+          "lights": {
+            "key": {
+              "position": [
+                -0.8,
+                -1.3,
+                1.8
+              ],
+              "color": [
+                1,
+                0.78,
+                0.56
+              ],
+              "energy": 75,
+              "size": 0.9
+            },
+            "fill": {
+              "position": [
+                0.9,
+                0.5,
+                -0.25
+              ],
+              "color": [
+                0.38,
+                0.58,
+                1
+              ],
+              "energy": 6,
+              "size": 1.2
+            }
+          }
+        }
+      },
+      "styleInput": {
+        "method": "passport",
+        "id": "handoff-keeper-r1",
+        "revision": 1,
+        "path": "variants/keeper-passport-v1/handoff.json",
+        "sha256": "a6a4186d0fbd84098927254df4158c7f398baf2f057839814dcf5ae52fadf41f"
+      },
+      "styleInstruction": "{\n  \"schemaVersion\": \"0.1-draft\",\n  \"styleId\": \"matte-enamel\",\n  \"revision\": 1,\n  \"brief\": {\n    \"id\": \"keeper\",\n    \"category\": \"character\",\n    \"subject\": \"Смотритель маяка с фонарём\",\n    \"profile\": {\n      \"format\": \"WebP\",\n      \"width\": 512,\n      \"height\": 1024,\n      \"background\": \"transparent\"\n    },\n    \"model3d\": {\n      \"format\": \"GLB\",\n      \"units\": \"meter\",\n      \"origin\": \"bottom-center\",\n      \"upAxis\": \"Y\",\n      \"frontAxis\": \"+Z\",\n      \"dimensions\": {\n        \"x\": 0.16,\n        \"y\": 0.44,\n        \"z\": 0.1\n      },\n      \"sizeTolerancePercent\": 1,\n      \"textures\": [\n        {\n          \"id\": \"roughness\",\n          \"mimeType\": \"image/png\",\n          \"width\": 256,\n          \"height\": 256\n        }\n      ],\n      \"camera\": {\n        \"view\": \"front-three-quarter\",\n        \"elevationDegrees\": 13,\n        \"azimuthDegrees\": 22,\n        \"orthographicScale\": 0.56\n      },\n      \"render\": {\n        \"format\": \"PNG\",\n        \"width\": 512,\n        \"height\": 1024,\n        \"background\": \"transparent\",\n        \"engine\": \"BLENDER_EEVEE_NEXT\",\n        \"viewTransform\": \"AgX\",\n        \"rayTracing\": false,\n        \"resolutionPercentage\": 100,\n        \"colorMode\": \"RGBA\",\n        \"samples\": 64,\n        \"exposure\": -0.5,\n        \"worldColor\": [\n          0.06,\n          0.08,\n          0.12,\n          1\n        ],\n        \"worldStrength\": 0.08,\n        \"lights\": {\n          \"key\": {\n            \"position\": [\n              -0.8,\n              -1.3,\n              1.8\n            ],\n            \"color\": [\n              1,\n              0.78,\n              0.56\n            ],\n            \"energy\": 75,\n            \"size\": 0.9\n          },\n          \"fill\": {\n            \"position\": [\n              0.9,\n              0.5,\n              -0.25\n            ],\n            \"color\": [\n              0.38,\n              0.58,\n              1\n            ],\n            \"energy\": 6,\n            \"size\": 1.2\n          }\n        }\n      }\n    }\n  },\n  \"rules\": [\n    {\n      \"id\": \"G1\",\n      \"scope\": \"all\",\n      \"text\": \"Основной мягкий блик слева сверху, тень холодная справа снизу.\"\n    },\n    {\n      \"id\": \"G2\",\n      \"scope\": \"all\",\n      \"text\": \"Используй матовую эмаль, две ступени тона и тёплую светлую кромку.\"\n    },\n    {\n      \"id\": \"C1\",\n      \"scope\": \"character\",\n      \"text\": \"Выдели лицо самым светлым пятном фигуры. В руках оставь один узнаваемый атрибут.\"\n    }\n  ],\n  \"sha256\": \"298902bb2db630be146438f4f59945cfed2bdf037e774090bf4ebe3c42fa30e4\"\n}\n"
+    },
+    {
+      "variantId": "keeper-passport-v2",
+      "briefId": "keeper",
+      "method": "passport",
+      "replicate": 2,
+      "profile": {
+        "format": "GLB",
+        "units": "meter",
+        "origin": "bottom-center",
+        "upAxis": "Y",
+        "frontAxis": "+Z",
+        "dimensions": {
+          "x": 0.16,
+          "y": 0.44,
+          "z": 0.1
+        },
+        "sizeTolerancePercent": 1,
+        "textures": [
+          {
+            "id": "roughness",
+            "mimeType": "image/png",
+            "width": 256,
+            "height": 256
+          }
+        ],
+        "camera": {
+          "view": "front-three-quarter",
+          "elevationDegrees": 13,
+          "azimuthDegrees": 22,
+          "orthographicScale": 0.56
+        },
+        "render": {
+          "format": "PNG",
+          "width": 512,
+          "height": 1024,
+          "background": "transparent",
+          "engine": "BLENDER_EEVEE_NEXT",
+          "viewTransform": "AgX",
+          "rayTracing": false,
+          "resolutionPercentage": 100,
+          "colorMode": "RGBA",
+          "samples": 64,
+          "exposure": -0.5,
+          "worldColor": [
+            0.06,
+            0.08,
+            0.12,
+            1
+          ],
+          "worldStrength": 0.08,
+          "lights": {
+            "key": {
+              "position": [
+                -0.8,
+                -1.3,
+                1.8
+              ],
+              "color": [
+                1,
+                0.78,
+                0.56
+              ],
+              "energy": 75,
+              "size": 0.9
+            },
+            "fill": {
+              "position": [
+                0.9,
+                0.5,
+                -0.25
+              ],
+              "color": [
+                0.38,
+                0.58,
+                1
+              ],
+              "energy": 6,
+              "size": 1.2
+            }
+          }
+        }
+      },
+      "styleInput": {
+        "method": "passport",
+        "id": "handoff-keeper-r1",
+        "revision": 1,
+        "path": "variants/keeper-passport-v2/handoff.json",
+        "sha256": "a6a4186d0fbd84098927254df4158c7f398baf2f057839814dcf5ae52fadf41f"
+      },
+      "styleInstruction": "{\n  \"schemaVersion\": \"0.1-draft\",\n  \"styleId\": \"matte-enamel\",\n  \"revision\": 1,\n  \"brief\": {\n    \"id\": \"keeper\",\n    \"category\": \"character\",\n    \"subject\": \"Смотритель маяка с фонарём\",\n    \"profile\": {\n      \"format\": \"WebP\",\n      \"width\": 512,\n      \"height\": 1024,\n      \"background\": \"transparent\"\n    },\n    \"model3d\": {\n      \"format\": \"GLB\",\n      \"units\": \"meter\",\n      \"origin\": \"bottom-center\",\n      \"upAxis\": \"Y\",\n      \"frontAxis\": \"+Z\",\n      \"dimensions\": {\n        \"x\": 0.16,\n        \"y\": 0.44,\n        \"z\": 0.1\n      },\n      \"sizeTolerancePercent\": 1,\n      \"textures\": [\n        {\n          \"id\": \"roughness\",\n          \"mimeType\": \"image/png\",\n          \"width\": 256,\n          \"height\": 256\n        }\n      ],\n      \"camera\": {\n        \"view\": \"front-three-quarter\",\n        \"elevationDegrees\": 13,\n        \"azimuthDegrees\": 22,\n        \"orthographicScale\": 0.56\n      },\n      \"render\": {\n        \"format\": \"PNG\",\n        \"width\": 512,\n        \"height\": 1024,\n        \"background\": \"transparent\",\n        \"engine\": \"BLENDER_EEVEE_NEXT\",\n        \"viewTransform\": \"AgX\",\n        \"rayTracing\": false,\n        \"resolutionPercentage\": 100,\n        \"colorMode\": \"RGBA\",\n        \"samples\": 64,\n        \"exposure\": -0.5,\n        \"worldColor\": [\n          0.06,\n          0.08,\n          0.12,\n          1\n        ],\n        \"worldStrength\": 0.08,\n        \"lights\": {\n          \"key\": {\n            \"position\": [\n              -0.8,\n              -1.3,\n              1.8\n            ],\n            \"color\": [\n              1,\n              0.78,\n              0.56\n            ],\n            \"energy\": 75,\n            \"size\": 0.9\n          },\n          \"fill\": {\n            \"position\": [\n              0.9,\n              0.5,\n              -0.25\n            ],\n            \"color\": [\n              0.38,\n              0.58,\n              1\n            ],\n            \"energy\": 6,\n            \"size\": 1.2\n          }\n        }\n      }\n    }\n  },\n  \"rules\": [\n    {\n      \"id\": \"G1\",\n      \"scope\": \"all\",\n      \"text\": \"Основной мягкий блик слева сверху, тень холодная справа снизу.\"\n    },\n    {\n      \"id\": \"G2\",\n      \"scope\": \"all\",\n      \"text\": \"Используй матовую эмаль, две ступени тона и тёплую светлую кромку.\"\n    },\n    {\n      \"id\": \"C1\",\n      \"scope\": \"character\",\n      \"text\": \"Выдели лицо самым светлым пятном фигуры. В руках оставь один узнаваемый атрибут.\"\n    }\n  ],\n  \"sha256\": \"298902bb2db630be146438f4f59945cfed2bdf037e774090bf4ebe3c42fa30e4\"\n}\n"
+    },
+    {
+      "variantId": "keeper-free-v1",
+      "briefId": "keeper",
+      "method": "free-description",
+      "replicate": 1,
+      "profile": {
+        "format": "GLB",
+        "units": "meter",
+        "origin": "bottom-center",
+        "upAxis": "Y",
+        "frontAxis": "+Z",
+        "dimensions": {
+          "x": 0.16,
+          "y": 0.44,
+          "z": 0.1
+        },
+        "sizeTolerancePercent": 1,
+        "textures": [
+          {
+            "id": "roughness",
+            "mimeType": "image/png",
+            "width": 256,
+            "height": 256
+          }
+        ],
+        "camera": {
+          "view": "front-three-quarter",
+          "elevationDegrees": 13,
+          "azimuthDegrees": 22,
+          "orthographicScale": 0.56
+        },
+        "render": {
+          "format": "PNG",
+          "width": 512,
+          "height": 1024,
+          "background": "transparent",
+          "engine": "BLENDER_EEVEE_NEXT",
+          "viewTransform": "AgX",
+          "rayTracing": false,
+          "resolutionPercentage": 100,
+          "colorMode": "RGBA",
+          "samples": 64,
+          "exposure": -0.5,
+          "worldColor": [
+            0.06,
+            0.08,
+            0.12,
+            1
+          ],
+          "worldStrength": 0.08,
+          "lights": {
+            "key": {
+              "position": [
+                -0.8,
+                -1.3,
+                1.8
+              ],
+              "color": [
+                1,
+                0.78,
+                0.56
+              ],
+              "energy": 75,
+              "size": 0.9
+            },
+            "fill": {
+              "position": [
+                0.9,
+                0.5,
+                -0.25
+              ],
+              "color": [
+                0.38,
+                0.58,
+                1
+              ],
+              "energy": 6,
+              "size": 1.2
+            }
+          }
+        }
+      },
+      "styleInput": {
+        "method": "free-description",
+        "id": "free-description-keeper",
+        "revision": 1,
+        "path": "variants/keeper-free-v1/free-description.txt",
+        "sha256": "24b922150ae72f11a6bdbb69153270ad21ffb69a1d8f4703e62ac33edbf603a5"
+      },
+      "styleInstruction": "Создай статичную фигурку смотрителя маяка с фонарём. Матовая эмаль и две ступени тона, тёплая светлая кромка, мягкий блик сверху слева и прохладная тень снизу справа. Лицо должно быть самым светлым пятном, в руке оставь один читаемый фонарь."
+    },
+    {
+      "variantId": "keeper-free-v2",
+      "briefId": "keeper",
+      "method": "free-description",
+      "replicate": 2,
+      "profile": {
+        "format": "GLB",
+        "units": "meter",
+        "origin": "bottom-center",
+        "upAxis": "Y",
+        "frontAxis": "+Z",
+        "dimensions": {
+          "x": 0.16,
+          "y": 0.44,
+          "z": 0.1
+        },
+        "sizeTolerancePercent": 1,
+        "textures": [
+          {
+            "id": "roughness",
+            "mimeType": "image/png",
+            "width": 256,
+            "height": 256
+          }
+        ],
+        "camera": {
+          "view": "front-three-quarter",
+          "elevationDegrees": 13,
+          "azimuthDegrees": 22,
+          "orthographicScale": 0.56
+        },
+        "render": {
+          "format": "PNG",
+          "width": 512,
+          "height": 1024,
+          "background": "transparent",
+          "engine": "BLENDER_EEVEE_NEXT",
+          "viewTransform": "AgX",
+          "rayTracing": false,
+          "resolutionPercentage": 100,
+          "colorMode": "RGBA",
+          "samples": 64,
+          "exposure": -0.5,
+          "worldColor": [
+            0.06,
+            0.08,
+            0.12,
+            1
+          ],
+          "worldStrength": 0.08,
+          "lights": {
+            "key": {
+              "position": [
+                -0.8,
+                -1.3,
+                1.8
+              ],
+              "color": [
+                1,
+                0.78,
+                0.56
+              ],
+              "energy": 75,
+              "size": 0.9
+            },
+            "fill": {
+              "position": [
+                0.9,
+                0.5,
+                -0.25
+              ],
+              "color": [
+                0.38,
+                0.58,
+                1
+              ],
+              "energy": 6,
+              "size": 1.2
+            }
+          }
+        }
+      },
+      "styleInput": {
+        "method": "free-description",
+        "id": "free-description-keeper",
+        "revision": 1,
+        "path": "variants/keeper-free-v2/free-description.txt",
+        "sha256": "24b922150ae72f11a6bdbb69153270ad21ffb69a1d8f4703e62ac33edbf603a5"
+      },
+      "styleInstruction": "Создай статичную фигурку смотрителя маяка с фонарём. Матовая эмаль и две ступени тона, тёплая светлая кромка, мягкий блик сверху слева и прохладная тень снизу справа. Лицо должно быть самым светлым пятном, в руке оставь один читаемый фонарь."
+    }
+  ]
+}

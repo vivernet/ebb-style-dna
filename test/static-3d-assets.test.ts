@@ -1,0 +1,176 @@
+import { createHash } from "node:crypto";
+import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { createHandoff } from "../src/operations.js";
+import {
+  importStaticExternalReturn,
+  prepareStaticExternalJob,
+  createStaticPilot,
+  sha256Bytes,
+  validateStaticVisualAssessment,
+  validateStaticVariantManifest,
+} from "../src/static-3d-assets.js";
+import { stylePassportSchema } from "../src/style.js";
+
+/** Изолированные каталоги внешнего пакета для проверки возврата. */
+const temporaryRoots: string[] = [];
+
+/** Находит итоговый манифест одного из восьми синтетических вариантов. */
+const variantManifest = (variantId: string): string => resolve(
+  "examples/matte-enamel/static-3d/results",
+  "variants",
+  variantId,
+  "manifest.json",
+);
+
+/** Удаляет тестовые каталоги после завершения набора. */
+afterEach(async () => {
+  await Promise.all(temporaryRoots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
+});
+
+describe("статические 3D-ассеты Plan-7", () => {
+  /** Проверяет восемь зафиксированных моделей и обратную совместимость прежнего handoff. */
+  it("сверяет GLB/PNG восьми вариантов и сохраняет старый raster handoff", async () => {
+    const root = resolve("examples/matte-enamel/static-3d/results");
+    const pilot = JSON.parse(await readFile(join(root, "manifest.json"), "utf8")) as {
+      variants: Array<{ id: string; path: string; method: string; briefId: string }>;
+    };
+    expect(pilot.variants).toHaveLength(8);
+    expect(pilot.variants.filter((variant) => variant.method === "passport")).toHaveLength(4);
+    expect(pilot.variants.filter((variant) => variant.method === "free-description")).toHaveLength(4);
+    for (const variant of pilot.variants) {
+      const checked = await validateStaticVariantManifest(join(root, variant.path));
+      expect(checked.variantId).toBe(variant.id);
+      expect(checked.briefId).toBe(variant.briefId);
+      expect(checked.artifacts.glbMetrics.imageCount).toBe(1);
+      expect(checked.artifacts.glbMetrics.frontAxis).toBe("+Z");
+      expect(checked.artifacts.frameMetrics.cornerAlpha).toEqual([0, 0, 0, 0]);
+      const review = await validateStaticVisualAssessment(
+        join(root, "variants", variant.id, "visual-assessment.json"),
+      );
+      expect(review.glbSha256).toBe(checked.artifacts.glb.sha256);
+      expect(review.viewer.independentOfBlender).toBe(true);
+      expect(review.technicalStatus).toBe("PASS");
+      expect(review.ownerDecision).toBe("pending");
+    }
+
+    const legacy = stylePassportSchema.parse(JSON.parse(await readFile("examples/matte-enamel/passport-and-briefs.json", "utf8")));
+    const originalHandoff = JSON.parse(createHandoff(legacy, "bell")) as { brief: { profile: { format: string }; model3d?: unknown } };
+    expect(originalHandoff.brief.profile.format).toBe("PNG");
+    expect(originalHandoff.brief).not.toHaveProperty("model3d");
+
+    const current = stylePassportSchema.parse(JSON.parse(await readFile("examples/matte-enamel/static-3d/passport.json", "utf8")));
+    const modelHandoff = JSON.parse(createHandoff(current, "bell")) as { brief: { model3d: { format: string; textures: Array<{ width: number; height: number }> } } };
+    expect(modelHandoff.brief.model3d.format).toBe("GLB");
+    expect(modelHandoff.brief.model3d.textures[0]).toMatchObject({ width: 256, height: 256 });
+    expect(modelHandoff.brief.model3d.render).toMatchObject({ format: "PNG", width: 512, height: 512 });
+    const keeperHandoff = JSON.parse(createHandoff(current, "keeper")) as { brief: { profile: { format: string }; model3d: { render: { format: string; height: number } } } };
+    expect(keeperHandoff.brief.profile.format).toBe("WebP");
+    expect(keeperHandoff.brief.model3d.render).toMatchObject({ format: "PNG", height: 1024 });
+  });
+
+  /** Проверяет экспорт внешнего задания, приём возврата и защиту принятой версии. */
+  it("принимает целостный внешний возврат и отклоняет изменённый пакет без перезаписи", async () => {
+    const testRoot = await mkdtemp(join(tmpdir(), "ebb-plan7-return-"));
+    temporaryRoots.push(testRoot);
+    const sourceManifestPath = variantManifest("bell-passport-v1");
+    const jobDirectory = join(testRoot, "external-job");
+    const jobPath = await prepareStaticExternalJob(sourceManifestPath, jobDirectory);
+    const job = JSON.parse(await readFile(jobPath, "utf8")) as {
+      variantId: string;
+      requestSha256: string;
+    };
+    const returnDirectory = join(testRoot, "return");
+    await cp(jobDirectory, returnDirectory, { recursive: true });
+    const glbPath = join(returnDirectory, "model.glb");
+    const framePath = join(returnDirectory, "frame.png");
+    const [glbBytes, frameBytes] = await Promise.all([readFile(glbPath), readFile(framePath)]);
+    const returnManifestPath = join(returnDirectory, "return-manifest.json");
+    const returnManifest = {
+      schemaVersion: "1.0",
+      variantId: job.variantId,
+      returnId: "external-check-v1",
+      requestSha256: job.requestSha256,
+      files: [
+        { role: "glb", path: "model.glb", sha256: sha256Bytes(glbBytes) },
+        { role: "frame", path: "frame.png", sha256: sha256Bytes(frameBytes) },
+      ],
+    };
+    await writeFile(returnManifestPath, `${JSON.stringify(returnManifest, null, 2)}\n`);
+
+    const acceptedRoot = join(testRoot, "accepted");
+    const acceptedPath = await importStaticExternalReturn(returnManifestPath, acceptedRoot);
+    expect(await readFile(join(acceptedPath, "model.glb"))).toEqual(glbBytes);
+    const savedRequestBytes = await readFile(join(acceptedPath, "request-manifest.json"));
+    const savedRequest = JSON.parse(savedRequestBytes.toString("utf8")) as { variantId: string };
+    expect(savedRequest.variantId).toBe("bell-passport-v1");
+    expect(sha256Bytes(savedRequestBytes)).toBe(job.requestSha256);
+    expect(await importStaticExternalReturn(returnManifestPath, acceptedRoot)).toBe(acceptedPath);
+
+    const acceptedManifestPath = join(acceptedPath, "return-manifest.json");
+    const acceptedManifest = JSON.parse(await readFile(acceptedManifestPath, "utf8")) as { requestSha256: string };
+    acceptedManifest.requestSha256 = "e".repeat(64);
+    await writeFile(acceptedManifestPath, `${JSON.stringify(acceptedManifest, null, 2)}\n`);
+    await expect(importStaticExternalReturn(returnManifestPath, acceptedRoot)).rejects.toThrow("занят другой версией");
+    expect(await readFile(join(acceptedPath, "model.glb"))).toEqual(glbBytes);
+
+    returnManifest.requestSha256 = "f".repeat(64);
+    await writeFile(returnManifestPath, `${JSON.stringify(returnManifest, null, 2)}\n`);
+    await expect(importStaticExternalReturn(returnManifestPath, acceptedRoot)).rejects.toThrow("другому варианту");
+
+    await writeFile(framePath, "повреждённый возврат");
+    returnManifest.requestSha256 = job.requestSha256;
+    await writeFile(returnManifestPath, `${JSON.stringify(returnManifest, null, 2)}\n`);
+    await expect(importStaticExternalReturn(returnManifestPath, acceptedRoot)).rejects.toThrow("SHA-256");
+    expect(await readFile(join(acceptedPath, "model.glb"))).toEqual(glbBytes);
+  });
+
+  /** Отклоняет абсолютные пути и попытки выхода за каталог варианта. */
+  it("отказывает при изменении манифеста или пути за пределы пакета", async () => {
+    const source = variantManifest("keeper-passport-v1");
+    const original = JSON.parse(await readFile(source, "utf8")) as { artifacts: { frame: { path: string; sha256: string } } };
+    const testRoot = await mkdtemp(join(tmpdir(), "ebb-plan7-path-"));
+    temporaryRoots.push(testRoot);
+    const sourceRoot = dirname(source);
+    await cp(sourceRoot, testRoot, { recursive: true });
+    const copiedManifestPath = join(testRoot, "manifest.json");
+    const copied = JSON.parse(await readFile(copiedManifestPath, "utf8")) as { artifacts: { frame: { path: string; sha256: string } } };
+    copied.artifacts.frame.path = "../../outside.png";
+    await writeFile(copiedManifestPath, `${JSON.stringify(copied, null, 2)}\n`);
+    expect(original.artifacts.frame.sha256).toMatch(/^[a-f0-9]{64}$/u);
+    await expect(validateStaticVariantManifest(copiedManifestPath)).rejects.toThrow("Путь выходит за корень");
+    const bytes = await readFile(join(sourceRoot, original.artifacts.frame.path));
+    expect(createHash("sha256").update(bytes).digest("hex")).toBe(original.artifacts.frame.sha256);
+  });
+
+  /** Переносит полный результат в чистый каталог и проверяет защиту от повторного использования ID. */
+  it("повторно проверяет комплект в чистом каталоге и запрещает перезапись непустого каталога пилота", async () => {
+    const testRoot = await mkdtemp(join(tmpdir(), "ebb-plan7-clean-copy-"));
+    temporaryRoots.push(testRoot);
+    const sourceRoot = resolve("examples/matte-enamel/static-3d/results");
+    const cleanRoot = join(testRoot, "clean-copy");
+    await cp(sourceRoot, cleanRoot, { recursive: true });
+    const pilot = JSON.parse(await readFile(join(cleanRoot, "manifest.json"), "utf8")) as {
+      inputManifest: { path: string; sha256: string };
+      variants: Array<{ path: string }>;
+    };
+    expect(pilot.variants).toHaveLength(8);
+    expect(sha256Bytes(await readFile(join(cleanRoot, pilot.inputManifest.path)))).toBe(pilot.inputManifest.sha256);
+    for (const variant of pilot.variants) {
+      await validateStaticVariantManifest(join(cleanRoot, variant.path));
+    }
+
+    const outputRoot = join(testRoot, "existing-pilot");
+    await import("node:fs/promises").then(({ mkdir }) => mkdir(outputRoot));
+    const sentinel = join(outputRoot, "accepted.txt");
+    await writeFile(sentinel, "keep");
+    await expect(createStaticPilot(
+      "examples/matte-enamel/static-3d/passport.json",
+      "examples/matte-enamel/static-3d/free-descriptions.json",
+      outputRoot,
+    )).rejects.toThrow("уже содержит данные");
+    expect(await readFile(sentinel, "utf8")).toBe("keep");
+  });
+});

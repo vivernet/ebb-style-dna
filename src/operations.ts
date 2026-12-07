@@ -94,6 +94,16 @@ export function describePassport(passport: StylePassport): string {
       if (profile.requiredGroups?.length) lines.push(`Обязательные группы: ${profile.requiredGroups.join(", ")}.`);
       if (profile.defaultVisibleGroup) lines.push(`При открытии видна группа: ${profile.defaultVisibleGroup}.`);
     }
+    if (brief.model3d) {
+      lines.push(`Модель: ${brief.model3d.format}, ${brief.model3d.units}, ось вверх ${brief.model3d.upAxis}, лицевая ${brief.model3d.frontAxis}, размер ${brief.model3d.dimensions.x} × ${brief.model3d.dimensions.y} × ${brief.model3d.dimensions.z} м, допуск ${brief.model3d.sizeTolerancePercent}%.`);
+      for (const texture of brief.model3d.textures) {
+        lines.push(`Текстура ${texture.id}: ${texture.mimeType}, ${texture.width} × ${texture.height}.`);
+      }
+      lines.push(`Камера: ${brief.model3d.camera.view}, масштаб ${brief.model3d.camera.orthographicScale} м, высота ${brief.model3d.camera.elevationDegrees}°.`);
+      lines.push(`Кадр: ${brief.model3d.render.format}, ${brief.model3d.render.width} × ${brief.model3d.render.height} px, фон ${brief.model3d.render.background}, движок ${brief.model3d.render.engine}, сэмплы ${brief.model3d.render.samples}, EV ${brief.model3d.render.exposure}.`);
+      lines.push(`Свет ключевой: позиция ${brief.model3d.render.lights.key.position.join(", ")} м, RGB ${brief.model3d.render.lights.key.color.join(", ")}, ${brief.model3d.render.lights.key.energy} Вт, размер ${brief.model3d.render.lights.key.size} м.`);
+      lines.push(`Свет заполняющий: позиция ${brief.model3d.render.lights.fill.position.join(", ")} м, RGB ${brief.model3d.render.lights.fill.color.join(", ")}, ${brief.model3d.render.lights.fill.energy} Вт, размер ${brief.model3d.render.lights.fill.size} м.`);
+    }
     if (brief.acceptance) lines.push(`Критерий: ${brief.acceptance}`);
     lines.push("");
   }
@@ -125,6 +135,7 @@ export function createHandoff(passport: StylePassport, briefId: string): string 
       category: brief.category,
       subject: brief.subject,
       profile: { ...brief.profile },
+      ...(brief.model3d ? { model3d: structuredClone(brief.model3d) } : {}),
       ...(brief.acceptance ? { acceptance: brief.acceptance } : {}),
     },
     rules,
