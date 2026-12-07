@@ -42,7 +42,7 @@ const renderHarnessPage = (): string => `<!doctype html>
 </head>
 <body>
 <header><div><h1>Plan-8 · локальный слот</h1><div class="small">Одно событие WIN запускает два способа показа клипа lantern-swing.</div></div><div class="summary"><button id="win" disabled>WIN</button><span class="badge">Stake Engine: отложено</span></div></header>
-<main><div class="grid"><section class="panel"><h2>Пререндер · 48 кадров PNG</h2><div class="stage"><canvas id="sprite" width="256" height="512" aria-label="Пререндеренная анимация"></canvas></div></section><section class="panel"><h2>GLB · воспроизведение в браузере</h2><div class="stage"><canvas id="model" width="256" height="512"></canvas></div></section></div><pre id="status" class="status">Загрузка манифеста…</pre><div id="report" class="small report"></div></main>
+<main><div class="grid"><section class="panel"><h2>Пререндер · 48 кадров PNG</h2><div class="stage"><canvas id="sprite" width="512" height="1024" aria-label="Пререндеренная анимация"></canvas></div></section><section class="panel"><h2>GLB · воспроизведение в браузере</h2><div class="stage"><canvas id="model" width="512" height="1024"></canvas></div></section></div><pre id="status" class="status">Загрузка манифеста…</pre><div id="report" class="small report"></div></main>
 <script type="module">
 import * as THREE from "/vendor/three/build/three.module.js";
 import { GLTFLoader } from "/vendor/three/examples/jsm/loaders/GLTFLoader.js";
@@ -57,7 +57,7 @@ const canvas=document.querySelector("#model");
 const status=document.querySelector("#status");
 const reportNode=document.querySelector("#report");
 const renderer=new THREE.WebGLRenderer({canvas,alpha:true,antialias:false});
-renderer.setPixelRatio(1);renderer.setSize(256,512,false);renderer.setClearColor(0x000000,0);
+renderer.setPixelRatio(1);renderer.setSize(512,1024,false);renderer.setClearColor(0x000000,0);
 renderer.outputColorSpace=THREE.SRGBColorSpace;
 const gl=renderer.getContext();const debugInfo=gl.getExtension("WEBGL_debug_renderer_info");const graphicsBackend=debugInfo?gl.getParameter(debugInfo.UNMASKED_RENDERER_WEBGL):gl.getParameter(gl.RENDERER)||"unknown";const gpu=/swiftshader|llvmpipe|software/i.test(graphicsBackend)?"unavailable (software renderer)":"reported by WEBGL_debug_renderer_info";
 const scene=new THREE.Scene();
@@ -66,7 +66,7 @@ scene.add(new THREE.HemisphereLight(0xffffff,0x243650,2.0));
 const key=new THREE.DirectionalLight(0xffffff,3.0);key.position.set(-2,3,4);scene.add(key);
 const camera=new THREE.OrthographicCamera(-0.14,0.14,0.28,-0.28,0.01,100);
 const az=THREE.MathUtils.degToRad(22),el=THREE.MathUtils.degToRad(13),target=new THREE.Vector3(0,0.22,0);
-camera.position.copy(target).add(new THREE.Vector3(Math.sin(az)*Math.cos(el),Math.sin(el),Math.cos(az)*Math.cos(el)).multiplyScalar(2));camera.lookAt(target);
+camera.position.copy(target).add(new THREE.Vector3(-Math.sin(az)*Math.cos(el),Math.sin(el),Math.cos(az)*Math.cos(el)).multiplyScalar(2));camera.lookAt(target);
 const assetUrl=(path)=>"/assets/"+path.split("/").map(encodeURIComponent).join("/");
 const loadModel=()=>new Promise((resolve,reject)=>new GLTFLoader().load(assetUrl(data.manifest.artifacts.animatedGlb.path),resolve,undefined,reject));
 const loadImage=(path)=>new Promise(async(resolve,reject)=>{const image=new Image();image.onload=()=>resolve(image);image.onerror=reject;image.src=assetUrl(path);try{await image.decode();resolve(image)}catch(error){reject(error)}});
