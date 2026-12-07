@@ -1,0 +1,174 @@
+{
+  "schemaVersion": "1.0",
+  "planId": "plan-7",
+  "variantId": "keeper-free-v1",
+  "styleId": "matte-enamel",
+  "revision": 1,
+  "briefId": "keeper",
+  "jobId": "a2f350a0-fb47-5cd5-9618-05853cd387db",
+  "method": "free-description",
+  "styleInput": {
+    "method": "free-description",
+    "id": "free-description-keeper",
+    "revision": 1,
+    "path": "free-description.txt",
+    "sha256": "24b922150ae72f11a6bdbb69153270ad21ffb69a1d8f4703e62ac33edbf603a5"
+  },
+  "blender": {
+    "version": "4.3.2",
+    "buildHash": "Unknown",
+    "exporterVersion": "4.3.47"
+  },
+  "modelProfile": {
+    "format": "GLB",
+    "units": "meter",
+    "origin": "bottom-center",
+    "upAxis": "Y",
+    "frontAxis": "+Z",
+    "dimensions": {
+      "x": 0.16,
+      "y": 0.44,
+      "z": 0.1
+    },
+    "sizeTolerancePercent": 1,
+    "textures": [
+      {
+        "id": "roughness",
+        "mimeType": "image/png",
+        "width": 256,
+        "height": 256
+      }
+    ],
+    "camera": {
+      "view": "front-three-quarter",
+      "elevationDegrees": 13,
+      "azimuthDegrees": 22,
+      "orthographicScale": 0.56
+    },
+    "render": {
+      "format": "PNG",
+      "width": 512,
+      "height": 1024,
+      "background": "transparent",
+      "engine": "BLENDER_EEVEE_NEXT",
+      "viewTransform": "AgX",
+      "rayTracing": false,
+      "resolutionPercentage": 100,
+      "colorMode": "RGBA",
+      "samples": 64,
+      "exposure": -0.5,
+      "worldColor": [
+        0.06,
+        0.08,
+        0.12,
+        1
+      ],
+      "worldStrength": 0.08,
+      "lights": {
+        "key": {
+          "position": [
+            -0.8,
+            -1.3,
+            1.8
+          ],
+          "color": [
+            1,
+            0.78,
+            0.56
+          ],
+          "energy": 75,
+          "size": 0.9
+        },
+        "fill": {
+          "position": [
+            0.9,
+            0.5,
+            -0.25
+          ],
+          "color": [
+            0.38,
+            0.58,
+            1
+          ],
+          "energy": 6,
+          "size": 1.2
+        }
+      }
+    }
+  },
+  "frameProfile": {
+    "format": "PNG",
+    "width": 512,
+    "height": 1024,
+    "background": "transparent"
+  },
+  "artifacts": {
+    "source": {
+      "path": "source.blend",
+      "sha256": "40a9b082b7597bc9154b603974813b639a403db9cbf483194503ff4ae15eadd1"
+    },
+    "glb": {
+      "path": "model.glb",
+      "sha256": "876ca0878e64fa03b00d15c400f4d253075dbabae369cd3e5469948e5a0c5d0c"
+    },
+    "frame": {
+      "path": "frame.png",
+      "sha256": "b1ff873a7a2db187825008c00225930895d68db8e16fadfc508f1e18b700a3b8"
+    },
+    "texture": {
+      "path": "roughness.png",
+      "sha256": "0a40079319a204cbc9d9afed298277f509abaa1098ba5642c50376df7e6982f5"
+    },
+    "sourceMetrics": {
+      "objectCount": 1,
+      "meshCount": 1,
+      "triangleCount": 9260,
+      "materialCount": 5,
+      "imageCount": 1
+    },
+    "glbMetrics": {
+      "nodeCount": 1,
+      "meshCount": 1,
+      "triangleCount": 9260,
+      "materialCount": 5,
+      "imageCount": 1,
+      "frontAxis": "+Z",
+      "dimensions": {
+        "x": 0.1600000038743019,
+        "y": 0.4399999976158142,
+        "z": 0.09999999776482582
+      },
+      "bounds": {
+        "min": [
+          -0.08000000566244125,
+          0,
+          -0.05000000074505806
+        ],
+        "max": [
+          0.07999999821186066,
+          0.4399999976158142,
+          0.04999999701976776
+        ]
+      },
+      "textures": [
+        {
+          "mimeType": "image/png",
+          "width": 256,
+          "height": 256
+        }
+      ]
+    },
+    "frameMetrics": {
+      "format": "png",
+      "width": 512,
+      "height": 1024,
+      "cornerAlpha": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "nonOpaquePixels": 362672
+    }
+  }
+}

@@ -1,0 +1,112 @@
+{
+  "schemaVersion": "0.1-draft",
+  "styleId": "matte-enamel",
+  "revision": 1,
+  "brief": {
+    "id": "bell",
+    "category": "symbol",
+    "subject": "Маячный колокол с хорошо видимым языком под раструбом",
+    "profile": {
+      "format": "PNG",
+      "width": 512,
+      "height": 512,
+      "background": "transparent"
+    },
+    "model3d": {
+      "format": "GLB",
+      "units": "meter",
+      "origin": "bottom-center",
+      "upAxis": "Y",
+      "frontAxis": "+Z",
+      "dimensions": {
+        "x": 0.07,
+        "y": 0.07,
+        "z": 0.07
+      },
+      "sizeTolerancePercent": 1,
+      "textures": [
+        {
+          "id": "roughness",
+          "mimeType": "image/png",
+          "width": 256,
+          "height": 256
+        }
+      ],
+      "camera": {
+        "view": "front-three-quarter",
+        "elevationDegrees": 16,
+        "azimuthDegrees": 22,
+        "orthographicScale": 0.12
+      },
+      "render": {
+        "format": "PNG",
+        "width": 512,
+        "height": 512,
+        "background": "transparent",
+        "engine": "BLENDER_EEVEE_NEXT",
+        "viewTransform": "AgX",
+        "rayTracing": false,
+        "resolutionPercentage": 100,
+        "colorMode": "RGBA",
+        "samples": 64,
+        "exposure": -0.5,
+        "worldColor": [
+          0.06,
+          0.08,
+          0.12,
+          1
+        ],
+        "worldStrength": 0.08,
+        "lights": {
+          "key": {
+            "position": [
+              -0.8,
+              -1.3,
+              1.8
+            ],
+            "color": [
+              1,
+              0.78,
+              0.56
+            ],
+            "energy": 75,
+            "size": 0.9
+          },
+          "fill": {
+            "position": [
+              0.9,
+              0.5,
+              -0.25
+            ],
+            "color": [
+              0.38,
+              0.58,
+              1
+            ],
+            "energy": 6,
+            "size": 1.2
+          }
+        }
+      }
+    },
+    "acceptance": "Язык колокола различим в ячейке 64 × 64."
+  },
+  "rules": [
+    {
+      "id": "G1",
+      "scope": "all",
+      "text": "Основной мягкий блик слева сверху, тень холодная справа снизу."
+    },
+    {
+      "id": "G2",
+      "scope": "all",
+      "text": "Используй матовую эмаль, две ступени тона и тёплую светлую кромку."
+    },
+    {
+      "id": "S1",
+      "scope": "symbol",
+      "text": "Сохрани читаемость ключевой детали в ячейке 64 × 64."
+    }
+  ],
+  "sha256": "7c629df911a5201e6009529b8934eb4620f738dcefabbaf806e4e75dbe47f70a"
+}

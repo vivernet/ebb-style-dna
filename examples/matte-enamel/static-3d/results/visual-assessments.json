@@ -1,0 +1,39 @@
+{
+  "schemaVersion": "1.0",
+  "planId": "plan-7",
+  "reviewedOn": "2026-12-07",
+  "assessments": [
+    {
+      "variantId": "bell-passport-v1",
+      "path": "variants/bell-passport-v1/visual-assessment.json"
+    },
+    {
+      "variantId": "bell-passport-v2",
+      "path": "variants/bell-passport-v2/visual-assessment.json"
+    },
+    {
+      "variantId": "bell-free-v1",
+      "path": "variants/bell-free-v1/visual-assessment.json"
+    },
+    {
+      "variantId": "bell-free-v2",
+      "path": "variants/bell-free-v2/visual-assessment.json"
+    },
+    {
+      "variantId": "keeper-passport-v1",
+      "path": "variants/keeper-passport-v1/visual-assessment.json"
+    },
+    {
+      "variantId": "keeper-passport-v2",
+      "path": "variants/keeper-passport-v2/visual-assessment.json"
+    },
+    {
+      "variantId": "keeper-free-v1",
+      "path": "variants/keeper-free-v1/visual-assessment.json"
+    },
+    {
+      "variantId": "keeper-free-v2",
+      "path": "variants/keeper-free-v2/visual-assessment.json"
+    }
+  ]
+}

@@ -1,0 +1,111 @@
+{
+  "schemaVersion": "0.1-draft",
+  "styleId": "matte-enamel",
+  "revision": 1,
+  "brief": {
+    "id": "keeper",
+    "category": "character",
+    "subject": "Смотритель маяка с фонарём",
+    "profile": {
+      "format": "WebP",
+      "width": 512,
+      "height": 1024,
+      "background": "transparent"
+    },
+    "model3d": {
+      "format": "GLB",
+      "units": "meter",
+      "origin": "bottom-center",
+      "upAxis": "Y",
+      "frontAxis": "+Z",
+      "dimensions": {
+        "x": 0.16,
+        "y": 0.44,
+        "z": 0.1
+      },
+      "sizeTolerancePercent": 1,
+      "textures": [
+        {
+          "id": "roughness",
+          "mimeType": "image/png",
+          "width": 256,
+          "height": 256
+        }
+      ],
+      "camera": {
+        "view": "front-three-quarter",
+        "elevationDegrees": 13,
+        "azimuthDegrees": 22,
+        "orthographicScale": 0.56
+      },
+      "render": {
+        "format": "PNG",
+        "width": 512,
+        "height": 1024,
+        "background": "transparent",
+        "engine": "BLENDER_EEVEE_NEXT",
+        "viewTransform": "AgX",
+        "rayTracing": false,
+        "resolutionPercentage": 100,
+        "colorMode": "RGBA",
+        "samples": 64,
+        "exposure": -0.5,
+        "worldColor": [
+          0.06,
+          0.08,
+          0.12,
+          1
+        ],
+        "worldStrength": 0.08,
+        "lights": {
+          "key": {
+            "position": [
+              -0.8,
+              -1.3,
+              1.8
+            ],
+            "color": [
+              1,
+              0.78,
+              0.56
+            ],
+            "energy": 75,
+            "size": 0.9
+          },
+          "fill": {
+            "position": [
+              0.9,
+              0.5,
+              -0.25
+            ],
+            "color": [
+              0.38,
+              0.58,
+              1
+            ],
+            "energy": 6,
+            "size": 1.2
+          }
+        }
+      }
+    }
+  },
+  "rules": [
+    {
+      "id": "G1",
+      "scope": "all",
+      "text": "Основной мягкий блик слева сверху, тень холодная справа снизу."
+    },
+    {
+      "id": "G2",
+      "scope": "all",
+      "text": "Используй матовую эмаль, две ступени тона и тёплую светлую кромку."
+    },
+    {
+      "id": "C1",
+      "scope": "character",
+      "text": "Выдели лицо самым светлым пятном фигуры. В руках оставь один узнаваемый атрибут."
+    }
+  ],
+  "sha256": "298902bb2db630be146438f4f59945cfed2bdf037e774090bf4ebe3c42fa30e4"
+}
