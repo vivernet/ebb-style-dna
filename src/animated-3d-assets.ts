@@ -17,7 +17,9 @@ export const ANIMATED_FRAME_P95_FLOAT_EPSILON_MS = 1e-10;
 export const ANIMATED_FRAME_P95_ACCEPTANCE_MS = ANIMATED_FRAME_P95_TARGET_MS + ANIMATED_FRAME_P95_TOLERANCE_MS;
 
 /** Сверяет неокруглённый p95 с целевым интервалом и допуском Plan-8. */
-export const isAnimatedFrameP95WithinBudget = (valueMs: number): boolean => valueMs <= ANIMATED_FRAME_P95_ACCEPTANCE_MS + ANIMATED_FRAME_P95_FLOAT_EPSILON_MS;
+export function isAnimatedFrameP95WithinBudget(valueMs: number): boolean {
+  return valueMs <= ANIMATED_FRAME_P95_ACCEPTANCE_MS + ANIMATED_FRAME_P95_FLOAT_EPSILON_MS;
+}
 
 /** Неизменяемый файл и его хэш в поставке Plan-8. */
 const animatedArtifactSchema = z.object({
@@ -651,6 +653,13 @@ export const inspectAnimatedGlb = async (bytes: Buffer, requireAnimation = true)
   if (skins.length !== 1) throw new Error(`Ожидался один skin, получено ${skins.length}`);
   const skin = skins[0];
   if (!skin?.joints?.length || skin.inverseBindMatrices === undefined) throw new Error("Skin не содержит joints или inverseBindMatrices");
+  const meshes = document.meshes ?? [];
+  meshes.forEach(/** Проверяет, что каждый взвешенный mesh подключён к объявленному skin. */ (mesh, meshIndex) => {
+    const hasSkinAttributes = mesh.primitives?.some(/** Находит skin-атрибуты геометрии. */ (primitive) => primitive.attributes?.JOINTS_0 !== undefined || primitive.attributes?.WEIGHTS_0 !== undefined) ?? false;
+    if (!hasSkinAttributes) return;
+    const meshNodes = nodes.filter(/** Находит все узлы, ссылающиеся на mesh. */ (node) => node.mesh === meshIndex);
+    if (meshNodes.length === 0 || meshNodes.some(/** Проверяет skin каждого экземпляра mesh. */ (node) => node.skin !== 0)) throw new Error(`Mesh node для mesh ${meshIndex} не ссылается на проверяемый skin 0`);
+  });
   const joints = skin.joints.map(/** Обрабатывает значение текущего шага. */ (index) => nodes[index]?.name ?? "");
   if (joints.some(/** Обрабатывает значение текущего шага. */ (name) => !name)) throw new Error("Skin содержит узел без имени кости");
   const requiredJoints = ["root", "spine", "neck", "head", "upper_arm.L", "upper_arm.R", "forearm.R", "hand.R"];
@@ -662,7 +671,7 @@ export const inspectAnimatedGlb = async (bytes: Buffer, requireAnimation = true)
   const materials = document.materials ?? [];
   const lanternMaterialIndex = materials.findIndex(/** Обрабатывает значение текущего шага. */ (material) => material.name === "LanternGlass");
   if (lanternMaterialIndex < 0) throw new Error("GLB не содержит material slot LanternGlass");
-  for (const mesh of document.meshes ?? []) {
+  for (const mesh of meshes) {
     for (const primitive of mesh.primitives ?? []) {
       const jointsAccessor = primitive.attributes?.JOINTS_0;
       const weightsAccessor = primitive.attributes?.WEIGHTS_0;
@@ -670,9 +679,11 @@ export const inspectAnimatedGlb = async (bytes: Buffer, requireAnimation = true)
       if (jointsAccessor === undefined || weightsAccessor === undefined || positionsAccessor === undefined) {
         throw new Error("Mesh primitive не содержит POSITION/JOINTS_0/WEIGHTS_0");
       }
+      const positionRows = readAccessor(document, binary, positionsAccessor);
+      if (positionRows.some(/** Проверяет все координаты вершины. */ (row) => row.some(/** Отсекает NaN и бесконечность в POSITION. */ (value) => !Number.isFinite(value)))) throw new Error("POSITION содержит нечисловые координаты");
       const jointRows = readAccessor(document, binary, jointsAccessor);
       const weightRows = readAccessor(document, binary, weightsAccessor);
-      const positionCount = document.accessors?.[positionsAccessor]?.count;
+      const positionCount = positionRows.length;
       if (jointRows.length !== weightRows.length || jointRows.length !== positionCount) throw new Error("Количество POSITION/JOINTS_0/WEIGHTS_0 не совпадает");
       weightedPrimitives += 1;
       for (let vertexIndex = 0; vertexIndex < jointRows.length; vertexIndex += 1) {
