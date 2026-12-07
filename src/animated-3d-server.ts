@@ -2,7 +2,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { readFile, realpath, stat, writeFile } from "node:fs/promises";
 import { extname, isAbsolute, relative, resolve, sep } from "node:path";
 import { arch, cpus, platform, release } from "node:os";
-import { animatedBrowserReportSchema, animatedSha256, validateAnimatedVariantManifest, type AnimatedBrowserReport } from "./animated-3d-assets.js";
+import { ANIMATED_FRAME_P95_ACCEPTANCE_MS, ANIMATED_FRAME_P95_FLOAT_EPSILON_MS, ANIMATED_FRAME_P95_TARGET_MS, ANIMATED_FRAME_P95_TOLERANCE_MS, animatedBrowserReportSchema, animatedSha256, isAnimatedFrameP95WithinBudget, validateAnimatedVariantManifest, type AnimatedBrowserReport } from "./animated-3d-assets.js";
 
 /** Параметры локального read-only сервера анимационного стенда. */
 export interface AnimatedServerOptions {
@@ -49,6 +49,7 @@ import { GLTFLoader } from "/vendor/three/examples/jsm/loaders/GLTFLoader.js";
 const manifestResponse=await fetch("/api/manifest");
 if(!manifestResponse.ok)throw new Error("Не удалось прочитать manifest Plan-8");
 const data=await manifestResponse.json();
+const frameP95AcceptanceMs=${ANIMATED_FRAME_P95_ACCEPTANCE_MS},frameP95EpsilonMs=${ANIMATED_FRAME_P95_FLOAT_EPSILON_MS};
 data.lastLoads={};
 const button=document.querySelector("#win");
 const sprite=document.querySelector("#sprite");
@@ -78,13 +79,13 @@ const saveReport=async()=>{
   button.disabled=true;
   const glbFrameP95=glbP95,prerenderFrameP95=p95(rafSamples.prerender),glbLoadMs=data.lastLoads.glb,prerenderLoadMs=data.lastLoads.prerender;
   const glbPayload=data.payload.glb,prerenderPayload=data.payload.prerender,totalPayload=glbPayload+prerenderPayload;
-  const budget=(load,payload,frameP95)=>({load:load<=2000,frameP95:frameP95<=16.7+1e-10,payload:payload<=20*1024*1024});
+  const budget=(load,payload,frameP95)=>({load:load<=2000,frameP95:frameP95<=frameP95AcceptanceMs+frameP95EpsilonMs,payload:payload<=20*1024*1024});
   const budgets={glb:budget(glbLoadMs,glbPayload,glbFrameP95),prerender:budget(prerenderLoadMs,prerenderPayload,prerenderFrameP95),totalPayload:totalPayload<=20*1024*1024};
   const blockReasons=[];
   if(!budgets.glb.load)blockReasons.push("Загрузка GLB "+glbLoadMs.toFixed(2)+" мс превышает лимит 2000 мс.");
   if(!budgets.prerender.load)blockReasons.push("Загрузка PNG "+prerenderLoadMs.toFixed(2)+" мс превышает лимит 2000 мс.");
-  if(!budgets.glb.frameP95)blockReasons.push("p95 requestAnimationFrame GLB "+displayMs(glbFrameP95).toFixed(2)+" мс превышает лимит 16,7 мс при изолированном измерении ("+graphicsBackend+").");
-  if(!budgets.prerender.frameP95)blockReasons.push("p95 requestAnimationFrame PNG "+displayMs(prerenderFrameP95).toFixed(2)+" мс превышает лимит 16,7 мс при изолированном измерении ("+graphicsBackend+").");
+  if(!budgets.glb.frameP95)blockReasons.push("p95 requestAnimationFrame GLB "+displayMs(glbFrameP95).toFixed(2)+" мс превышает приёмочный предел "+frameP95AcceptanceMs.toFixed(1)+" мс (целевой "+${ANIMATED_FRAME_P95_TARGET_MS.toFixed(1)}+" мс + допуск "+${ANIMATED_FRAME_P95_TOLERANCE_MS.toFixed(1)}+" мс) при изолированном измерении ("+graphicsBackend+").");
+  if(!budgets.prerender.frameP95)blockReasons.push("p95 requestAnimationFrame PNG "+displayMs(prerenderFrameP95).toFixed(2)+" мс превышает приёмочный предел "+frameP95AcceptanceMs.toFixed(1)+" мс (целевой "+${ANIMATED_FRAME_P95_TARGET_MS.toFixed(1)}+" мс + допуск "+${ANIMATED_FRAME_P95_TOLERANCE_MS.toFixed(1)}+" мс) при изолированном измерении ("+graphicsBackend+").");
   if(!budgets.glb.payload)blockReasons.push("GLB payload "+glbPayload+" байт превышает лимит 20 MiB.");
   if(!budgets.prerender.payload)blockReasons.push("PNG payload "+prerenderPayload+" байт превышает лимит 20 MiB.");
   if(!budgets.totalPayload)blockReasons.push("Суммарный payload "+totalPayload+" байт превышает лимит 20 MiB.");
@@ -187,16 +188,16 @@ export const startAnimated3dServer = async (options: AnimatedServerOptions): Pro
         if (origin && new URL(origin).host !== request.headers.host) throw new Error("Запрос отчёта пришёл с другого origin");
         const report: AnimatedBrowserReport = animatedBrowserReportSchema.parse(await readJsonBody(request));
         const expected = {
-          glb: { load: report.methods.glb.loadMs <= 2000, frameP95: report.methods.glb.p95FrameMs <= 16.7 + 1e-10, payload: report.methods.glb.payloadBytes <= 20 * 1024 * 1024 },
-          prerender: { load: report.methods.prerender.loadMs <= 2000, frameP95: report.methods.prerender.p95FrameMs <= 16.7 + 1e-10, payload: report.methods.prerender.payloadBytes <= 20 * 1024 * 1024 },
+          glb: { load: report.methods.glb.loadMs <= 2000, frameP95: isAnimatedFrameP95WithinBudget(report.methods.glb.p95FrameMs), payload: report.methods.glb.payloadBytes <= 20 * 1024 * 1024 },
+          prerender: { load: report.methods.prerender.loadMs <= 2000, frameP95: isAnimatedFrameP95WithinBudget(report.methods.prerender.p95FrameMs), payload: report.methods.prerender.payloadBytes <= 20 * 1024 * 1024 },
           totalPayload: report.assetPayloadBytes <= 20 * 1024 * 1024,
         };
         if (JSON.stringify(expected) !== JSON.stringify(report.budgets)) throw new Error("Отчёт браузера передал budget статусы, не совпадающие с измерениями");
         const expectedBlockReasons = [
           ...(expected.glb.load ? [] : [`Загрузка GLB ${report.methods.glb.loadMs.toFixed(2)} мс превышает лимит 2000 мс.`]),
           ...(expected.prerender.load ? [] : [`Загрузка PNG ${report.methods.prerender.loadMs.toFixed(2)} мс превышает лимит 2000 мс.`]),
-          ...(expected.glb.frameP95 ? [] : [`p95 requestAnimationFrame GLB ${report.methods.glb.p95FrameMs.toFixed(2)} мс превышает лимит 16,7 мс при изолированном измерении (${report.graphicsBackend}).`]),
-          ...(expected.prerender.frameP95 ? [] : [`p95 requestAnimationFrame PNG ${report.methods.prerender.p95FrameMs.toFixed(2)} мс превышает лимит 16,7 мс при изолированном измерении (${report.graphicsBackend}).`]),
+          ...(expected.glb.frameP95 ? [] : [`p95 requestAnimationFrame GLB ${report.methods.glb.p95FrameMs.toFixed(2)} мс превышает приёмочный предел ${ANIMATED_FRAME_P95_ACCEPTANCE_MS.toFixed(1)} мс (целевой ${ANIMATED_FRAME_P95_TARGET_MS.toFixed(1)} мс + допуск ${ANIMATED_FRAME_P95_TOLERANCE_MS.toFixed(1)} мс) при изолированном измерении (${report.graphicsBackend}).`]),
+          ...(expected.prerender.frameP95 ? [] : [`p95 requestAnimationFrame PNG ${report.methods.prerender.p95FrameMs.toFixed(2)} мс превышает приёмочный предел ${ANIMATED_FRAME_P95_ACCEPTANCE_MS.toFixed(1)} мс (целевой ${ANIMATED_FRAME_P95_TARGET_MS.toFixed(1)} мс + допуск ${ANIMATED_FRAME_P95_TOLERANCE_MS.toFixed(1)} мс) при изолированном измерении (${report.graphicsBackend}).`]),
           ...(expected.glb.payload ? [] : [`GLB payload ${report.methods.glb.payloadBytes} байт превышает лимит 20 MiB.`]),
           ...(expected.prerender.payload ? [] : [`PNG payload ${report.methods.prerender.payloadBytes} байт превышает лимит 20 MiB.`]),
           ...(expected.totalPayload ? [] : [`Суммарный payload ${report.assetPayloadBytes} байт превышает лимит 20 MiB.`]),

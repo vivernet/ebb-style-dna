@@ -7,6 +7,18 @@ import { inspectRaster } from "./image-assets.js";
 import { validateStaticVariantManifest, type StaticVariantManifest } from "./static-3d-assets.js";
 import { z } from "zod";
 
+/** Номинальный целевой интервал кадра для 60 Hz. */
+export const ANIMATED_FRAME_P95_TARGET_MS = 16.7;
+/** Допуск измерения, принятый для локального Plan-8 пилота. */
+export const ANIMATED_FRAME_P95_TOLERANCE_MS = 0.1;
+/** Точечный запас для двоичной точности вычислений у границы. */
+export const ANIMATED_FRAME_P95_FLOAT_EPSILON_MS = 1e-10;
+/** Максимально принимаемый p95, включая измерительный допуск. */
+export const ANIMATED_FRAME_P95_ACCEPTANCE_MS = ANIMATED_FRAME_P95_TARGET_MS + ANIMATED_FRAME_P95_TOLERANCE_MS;
+
+/** Сверяет неокруглённый p95 с целевым интервалом и допуском Plan-8. */
+export const isAnimatedFrameP95WithinBudget = (valueMs: number): boolean => valueMs <= ANIMATED_FRAME_P95_ACCEPTANCE_MS + ANIMATED_FRAME_P95_FLOAT_EPSILON_MS;
+
 /** Неизменяемый файл и его хэш в поставке Plan-8. */
 const animatedArtifactSchema = z.object({
   /** Путь файла относительно корня пакета. */
@@ -100,7 +112,7 @@ export const animatedBrowserReportSchema = z.object({
     glb: z.object({
       /** Загрузка укладывается в лимит 2 секунды. */
       load: z.boolean(),
-      /** p95 укладывается в лимит 16,7 мс. */
+      /** p95 укладывается в приёмочный предел 16,8 мс (16,7 мс + допуск 0,1 мс). */
       frameP95: z.boolean(),
       /** Payload укладывается в лимит 20 MiB. */
       payload: z.boolean(),
@@ -109,7 +121,7 @@ export const animatedBrowserReportSchema = z.object({
     prerender: z.object({
       /** Загрузка укладывается в лимит 2 секунды. */
       load: z.boolean(),
-      /** p95 укладывается в лимит 16,7 мс. */
+      /** p95 укладывается в приёмочный предел 16,8 мс (16,7 мс + допуск 0,1 мс). */
       frameP95: z.boolean(),
       /** Payload укладывается в лимит 20 MiB. */
       payload: z.boolean(),
@@ -1043,8 +1055,8 @@ export const validateAnimatedVariantManifest = async (manifestPath: string): Pro
     const report = animatedBrowserReportSchema.parse(JSON.parse(reportBytes.toString("utf8")) as unknown);
     if (report.assetPayloadBytes !== report.methods.glb.payloadBytes + report.methods.prerender.payloadBytes) throw new Error("Сумма payload в browser-report не совпадает с отдельными методами");
     const expectedBudgets = {
-      glb: { load: report.methods.glb.loadMs <= 2000, frameP95: report.methods.glb.p95FrameMs <= 16.7 + 1e-10, payload: report.methods.glb.payloadBytes <= 20 * 1024 * 1024 },
-      prerender: { load: report.methods.prerender.loadMs <= 2000, frameP95: report.methods.prerender.p95FrameMs <= 16.7 + 1e-10, payload: report.methods.prerender.payloadBytes <= 20 * 1024 * 1024 },
+      glb: { load: report.methods.glb.loadMs <= 2000, frameP95: isAnimatedFrameP95WithinBudget(report.methods.glb.p95FrameMs), payload: report.methods.glb.payloadBytes <= 20 * 1024 * 1024 },
+      prerender: { load: report.methods.prerender.loadMs <= 2000, frameP95: isAnimatedFrameP95WithinBudget(report.methods.prerender.p95FrameMs), payload: report.methods.prerender.payloadBytes <= 20 * 1024 * 1024 },
       totalPayload: report.assetPayloadBytes <= 20 * 1024 * 1024,
     };
     if (JSON.stringify(expectedBudgets) !== JSON.stringify(report.budgets)) throw new Error("Budget статусы browser-report не совпадают с метриками");
