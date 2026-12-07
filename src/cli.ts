@@ -11,6 +11,8 @@ import { importExecutionResponse, recoverInterruptedExecutions } from "./executi
 import { runOpenAiAttempt } from "./openai-adapter.js";
 import { runMcpServer } from "./mcp.js";
 import { createStaticPilot, importStaticExternalReturn, prepareStaticExternalJob, validateStaticVariantManifest, validateStaticVisualAssessment } from "./static-3d-assets.js";
+import { createAnimatedPilot, validateAnimatedVariantManifest } from "./animated-3d-assets.js";
+import { startAnimated3dServer } from "./animated-3d-server.js";
 
 /** Извлекает значения и переключатели из аргументов вложенной команды. */
 const parseOptions = (args: string[]): Map<string, string | true> => {
@@ -260,9 +262,55 @@ async function main(args: string[]): Promise<void> {
     }
     throw new Error("Использование: static-3d <pilot|validate|assess|prepare-return|import-return> ...");
   }
+  if (args[0] === "animated-3d") {
+    const [action, ...rest] = args.slice(1);
+    if (action === "pilot") {
+      const [staticManifestPath, outputPath, ...optionArguments] = rest;
+      if (!staticManifestPath || !outputPath) throw new Error("Использование: animated-3d pilot <static-variant-manifest.json> <новый-каталог> [--blender <команда>]");
+      const options = parseOptions(optionArguments);
+      const unknownOption = [...options.keys()].find(/** Обрабатывает значение текущего шага. */ (key) => key !== "--blender");
+      if (unknownOption) throw new Error(`Неизвестный параметр: ${unknownOption}`);
+      const manifest = await createAnimatedPilot(staticManifestPath, outputPath, {
+        ...(options.has("--blender") ? { blenderExecutable: optionText(options, "--blender") } : {}),
+      });
+      process.stdout.write(`${JSON.stringify({ variantId: manifest.variantId, manifest: resolve(outputPath, "manifest.json"), clip: manifest.animation.clipName, frames: manifest.artifacts.frames.length }, null, 2)}\n`);
+      return;
+    }
+    if (action === "validate") {
+      const [manifestPath, ...unexpected] = rest;
+      if (!manifestPath || unexpected.length > 0) throw new Error("Использование: animated-3d validate <animation-manifest.json>");
+      const manifest = await validateAnimatedVariantManifest(manifestPath);
+      process.stdout.write(`${JSON.stringify({ variantId: manifest.variantId, clip: manifest.animation.clipName, frameCount: manifest.animation.frameCount, browserReport: manifest.browserReport ?? null, stakeEngineIntegration: manifest.stakeEngineIntegration }, null, 2)}\n`);
+      return;
+    }
+    if (action === "serve") {
+      const [rootPath, ...optionArguments] = rest;
+      if (!rootPath) throw new Error("Использование: animated-3d serve <каталог-пакета> [--port <порт>]");
+      const options = parseOptions(optionArguments);
+      if ([...options.keys()].some(/** Обрабатывает значение текущего шага. */ (key) => key !== "--port")) throw new Error("Для animated-3d serve поддерживается только --port");
+      const portText = options.get("--port");
+      const port = portText === undefined ? 4174 : Number(optionText(options, "--port"));
+      if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error("Порт должен быть целым числом от 0 до 65535");
+      const server = await startAnimated3dServer({ rootDirectory: resolve(rootPath), port });
+      process.stdout.write(`Локальный анимационный стенд: http://127.0.0.1:${server.port}/\nStake Engine: отложено\n`);
+      await new Promise<void>(/** Обрабатывает значение текущего шага. */ (resolvePromise) => {
+        const shutdown = /** Обрабатывает значение текущего шага. */ (): void => {
+          void server.close().then(resolvePromise).catch(/** Обрабатывает значение текущего шага. */ (error: unknown) => {
+            process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
+            process.exitCode = 1;
+            resolvePromise();
+          });
+        };
+        process.once("SIGINT", shutdown);
+        process.once("SIGTERM", shutdown);
+      });
+      return;
+    }
+    throw new Error("Использование: animated-3d <pilot|validate|serve> ...");
+  }
   const [command, file, briefId] = args;
   if (!command || !file || !["validate", "describe", "handoff"].includes(command)) {
-    throw new Error("Использование: ebb-style-dna <validate|describe|handoff> <passport.json> [brief-id], serve [--data-dir <path>] [--port <port>], execution <export|get|import|run|start|fail> ..., static-3d <pilot|validate|assess|prepare-return|import-return> ... или mcp --data-dir <path>");
+    throw new Error("Использование: ebb-style-dna <validate|describe|handoff> <passport.json> [brief-id], serve [--data-dir <path>] [--port <port>], execution <export|get|import|run|start|fail> ..., static-3d <pilot|validate|assess|prepare-return|import-return> ..., animated-3d <pilot|validate|serve> ... или mcp --data-dir <path>");
   }
   const raw = await readFile(file, "utf8");
   let input: unknown;
