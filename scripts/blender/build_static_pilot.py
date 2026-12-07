@@ -33,14 +33,15 @@ def clear_scene() -> None:
                 collection.remove(datablock)
 
 
-def build_texture(path: Path) -> bpy.types.Image:
-    """Создаёт детерминированную карту шероховатости с едва заметным тиснением."""
+def build_texture(path: Path, roughness: float) -> bpy.types.Image:
+    """Создаёт карту шероховатости с уровнем и вариацией из стилевого задания."""
     image = bpy.data.images.new("roughness", width=256, height=256, alpha=True)
     pixels: list[float] = []
     for y in range(256):
         for x in range(256):
             grain = 0.68 + (((x * 19 + y * 31 + (x * y) % 17) % 17) / 300)
-            pixels.extend((grain, grain, grain, 1.0))
+            value = max(0.0, min(1.0, roughness + (grain - 0.7) * 0.25))
+            pixels.extend((value, value, value, 1.0))
     image.pixels.foreach_set(pixels)
     image.filepath_raw = str(path)
     image.file_format = "PNG"
@@ -49,7 +50,7 @@ def build_texture(path: Path) -> bpy.types.Image:
     return image
 
 
-def make_material(name: str, color: tuple[float, float, float, float], image: bpy.types.Image, roughness: float) -> bpy.types.Material:
+def make_material(name: str, color: tuple[float, float, float, float], image: bpy.types.Image) -> bpy.types.Material:
     """Создаёт PBR-материал с общей встроенной цветовой текстурой."""
     material = bpy.data.materials.new(name)
     material.diffuse_color = color
@@ -59,22 +60,9 @@ def make_material(name: str, color: tuple[float, float, float, float], image: bp
     texture = nodes.new("ShaderNodeTexImage")
     texture.image = image
     grayscale = nodes.new("ShaderNodeRGBToBW")
-    center_texture = nodes.new("ShaderNodeMath")
-    center_texture.operation = "SUBTRACT"
-    center_texture.inputs[1].default_value = 0.7
-    scale_texture = nodes.new("ShaderNodeMath")
-    scale_texture.operation = "MULTIPLY"
-    scale_texture.inputs[1].default_value = 0.25
-    set_roughness = nodes.new("ShaderNodeMath")
-    set_roughness.operation = "ADD"
-    set_roughness.inputs[1].default_value = roughness
     material.node_tree.links.new(texture.outputs["Color"], grayscale.inputs["Color"])
-    material.node_tree.links.new(grayscale.outputs["Val"], center_texture.inputs[0])
-    material.node_tree.links.new(center_texture.outputs["Value"], scale_texture.inputs[0])
-    material.node_tree.links.new(scale_texture.outputs["Value"], set_roughness.inputs[0])
-    material.node_tree.links.new(set_roughness.outputs["Value"], shader.inputs["Roughness"])
+    material.node_tree.links.new(grayscale.outputs["Val"], shader.inputs["Roughness"])
     shader.inputs["Base Color"].default_value = color
-    shader.inputs["Roughness"].default_value = roughness
     shader.inputs["Metallic"].default_value = 0.06 if "rim" in name else 0.0
     return material
 
@@ -312,15 +300,15 @@ def build_variant(variant: dict[str, Any], output_root: Path) -> dict[str, str]:
     texture_path = asset_directory / "roughness.png"
     replicate = int(variant["replicate"])
     appearance = appearance_from_instruction(str(variant["styleInstruction"]))
-    texture = build_texture(texture_path)
+    texture = build_texture(texture_path, float(appearance["roughness"]))
     materials = {
-        "enamel": make_material("Enamel", appearance["enamelColor"], texture, appearance["roughness"]),
-        "rim": make_material("WarmRim", appearance["rimColor"], texture, 0.31),
-        "clapper": make_material("CoolShadow", appearance["shadowColor"], texture, 0.52),
-        "coat": make_material("Coat", appearance["coatColor"], texture, appearance["roughness"]),
-        "boots": make_material("Boots", (0.10, 0.08, 0.07, 1.0), texture, 0.57),
-        "face": make_material("Face", (0.84, 0.51, 0.30, 1.0), texture, 0.48),
-        "lantern": make_material("LanternGlass", (1.0, 0.75, 0.30, 1.0), texture, 0.22),
+        "enamel": make_material("Enamel", appearance["enamelColor"], texture),
+        "rim": make_material("WarmRim", appearance["rimColor"], texture),
+        "clapper": make_material("CoolShadow", appearance["shadowColor"], texture),
+        "coat": make_material("Coat", appearance["coatColor"], texture),
+        "boots": make_material("Boots", (0.10, 0.08, 0.07, 1.0), texture),
+        "face": make_material("Face", (0.84, 0.51, 0.30, 1.0), texture),
+        "lantern": make_material("LanternGlass", (1.0, 0.75, 0.30, 1.0), texture),
     }
     objects = create_bell(materials, replicate) if variant["briefId"] == "bell" else create_keeper(materials, replicate)
     model = join_model(objects, variant["variantId"])
