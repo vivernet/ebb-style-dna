@@ -1,13 +1,15 @@
-import { randomUUID } from "node:crypto";
-import { open, readFile, rm } from "node:fs/promises";
-import { resolve } from "node:path";
+import { createHash, randomUUID } from "node:crypto";
+import { mkdir, open, readFile, rm } from "node:fs/promises";
+import { realpathSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
 
 /** Имя временного маркера эксклюзивного доступа к каталогу редактора. */
 const DATA_DIRECTORY_LOCK_FILE = ".ebb-style-dna-process.lock";
 
-/** Имя постоянной SQLite-базы для атомарного межпроцессного захвата. */
-const DATA_DIRECTORY_GUARD_FILE = ".ebb-style-dna-process.guard.sqlite";
+/** Подкаталог временных файлов пользователя для стабильных межпроцессных guard-баз. */
+const DATA_DIRECTORY_GUARD_DIRECTORY = "ebb-style-dna-locks";
 
 /** Данные владельца локального маркера блокировки. */
 interface DataDirectoryLockRecord {
@@ -35,9 +37,15 @@ export interface DataDirectoryLock {
 export const dataDirectoryLockPath = (dataDirectory: string): string =>
   resolve(dataDirectory, DATA_DIRECTORY_LOCK_FILE);
 
-/** Возвращает стабильный SQLite-файл, который координирует очистку старых маркеров. */
-export const dataDirectoryGuardPath = (dataDirectory: string): string =>
-  resolve(dataDirectory, DATA_DIRECTORY_GUARD_FILE);
+/** Возвращает внешний постоянный SQLite-файл, не затрагиваемый очисткой каталога данных.
+ * @param dataDirectory Существующий каталог приложения.
+ * @returns Путь guard-файла по хэшу канонического пути каталога.
+ */
+export const dataDirectoryGuardPath = (dataDirectory: string): string => {
+  const canonicalPath = realpathSync(dataDirectory);
+  const directoryHash = createHash("sha256").update(canonicalPath).digest("hex");
+  return join(tmpdir(), DATA_DIRECTORY_GUARD_DIRECTORY, `${directoryHash}.sqlite`);
+};
 
 /**
  * Захватывает каталог данных до закрытия сервера или завершения файловой операции.
@@ -59,7 +67,9 @@ export const acquireDataDirectoryLock = async (
     createdAt: new Date().toISOString(),
   };
 
-  const guard = new DatabaseSync(dataDirectoryGuardPath(dataDirectory));
+  const guardPath = dataDirectoryGuardPath(dataDirectory);
+  await mkdir(dirname(guardPath), { recursive: true, mode: 0o700 });
+  const guard = new DatabaseSync(guardPath);
   try {
     guard.exec("PRAGMA busy_timeout=0");
     let acquired = false;

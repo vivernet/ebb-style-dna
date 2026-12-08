@@ -16,7 +16,18 @@ const BACKUP_FORMAT_VERSION = 1;
 const dataDirectoryLockArtifacts = (dataDirectory: string): Set<string> => {
   const markerName = basename(dataDirectoryLockPath(dataDirectory));
   const guardName = basename(dataDirectoryGuardPath(dataDirectory));
-  return new Set([markerName, guardName, `${guardName}-journal`, `${guardName}-wal`, `${guardName}-shm`]);
+  const legacyGuardName = ".ebb-style-dna-process.guard.sqlite";
+  return new Set([
+    markerName,
+    guardName,
+    `${guardName}-journal`,
+    `${guardName}-wal`,
+    `${guardName}-shm`,
+    legacyGuardName,
+    `${legacyGuardName}-journal`,
+    `${legacyGuardName}-wal`,
+    `${legacyGuardName}-shm`,
+  ]);
 };
 
 /** Запись о файле в переносимом манифесте резервной копии. */
