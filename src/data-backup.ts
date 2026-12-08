@@ -216,13 +216,13 @@ const assertSqliteIntegrity = (databasePath: string): void => {
   }
 };
 
-/**
- * Удаляет созданный операцией каталог, не затрагивая данные процесса, занявшего его в гонке.
+/** Удаляет содержимое временного каталога и снимает lock последним шагом.
+ * @internal Вызывается только обработчиками backup/restore и напрямую в регрессионном тесте.
  * @param directoryPath Каталог, созданный текущей операцией до возврата ошибки.
  * @param ownedLock Блокировка, если текущая операция успела её получить.
  * @throws Ошибка очистки файлов или снятия принадлежащей операции блокировки.
  */
-const cleanupCreatedDirectory = async (
+export const cleanupCreatedDirectory = async (
   directoryPath: string,
   ownedLock: DataDirectoryLock | undefined,
 ): Promise<void> => {

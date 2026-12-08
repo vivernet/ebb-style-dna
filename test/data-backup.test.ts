@@ -9,8 +9,8 @@ import { setTimeout as delay } from "node:timers/promises";
 import sharp from "sharp";
 import sample from "../examples/matte-enamel/passport-and-briefs.json" with { type: "json" };
 import { afterEach, describe, expect, it } from "vitest";
-import { createDataBackup, restoreDataBackup, type DataBackupManifest } from "../src/data-backup.js";
-import { dataDirectoryLockPath } from "../src/data-directory-lock.js";
+import { cleanupCreatedDirectory, createDataBackup, restoreDataBackup, type DataBackupManifest } from "../src/data-backup.js";
+import { dataDirectoryGuardPath, dataDirectoryLockPath } from "../src/data-directory-lock.js";
 import { EditorStore } from "../src/editor-store.js";
 import { startEditorServer } from "../src/editor-service.js";
 import { canonicalJson, createExecutionManifest, enqueueExecution, importExecutionResponse, sha256 } from "../src/execution.js";
@@ -432,6 +432,27 @@ describe("резервное копирование локального про�
     await expect(access(restored)).rejects.toMatchObject({ code: "ENOENT" });
     expect(manifest.files.some((file) => file.path === "editor.sqlite")).toBe(true);
     expect(await readFile(databasePath)).toEqual(damagedDatabase);
+  });
+
+  it("не удаляет marker и guard процесса, занявшего каталог после cleanup", async () => {
+    const root = await mkdtemp(join(tmpdir(), "ebb-backup-cleanup-lock-race-"));
+    temporaryDirectories.push(root);
+    const directory = join(root, "partial");
+    await mkdir(directory);
+    await writeFile(join(directory, "partial-data.txt"), "partial");
+    await writeFile(dataDirectoryLockPath(directory), "old-marker");
+    await writeFile(dataDirectoryGuardPath(directory), "old-guard");
+
+    await cleanupCreatedDirectory(directory, {
+      release: async () => {
+        await mkdir(directory, { recursive: true });
+        await writeFile(dataDirectoryLockPath(directory), "new-owner-marker");
+        await writeFile(dataDirectoryGuardPath(directory), "new-owner-guard");
+      },
+    });
+
+    expect(await readFile(dataDirectoryLockPath(directory), "utf8")).toBe("new-owner-marker");
+    expect(await readFile(dataDirectoryGuardPath(directory), "utf8")).toBe("new-owner-guard");
   });
 
   it("отказывает при небезопасном относительном пути в манифесте", async () => {
