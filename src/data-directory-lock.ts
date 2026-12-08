@@ -72,7 +72,20 @@ export const acquireDataDirectoryLock = async (
   const guard = new DatabaseSync(dataDirectoryGuardPath(dataDirectory));
   try {
     guard.exec("PRAGMA busy_timeout=0");
-    guard.exec("BEGIN EXCLUSIVE");
+    let acquired = false;
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      try {
+        guard.exec("BEGIN EXCLUSIVE");
+        acquired = true;
+        break;
+      } catch (error) {
+        if (attempt === 4) throw error;
+        // При первом одновременном открытии SQLite-файла файловая и транзакционная блокировки
+        // могут кратко пересечься до того, как один из процессов установит постоянный lock.
+        await new Promise((resolve) => setTimeout(resolve, (attempt + 1) * 10));
+      }
+    }
+    if (!acquired) throw new Error("Не удалось получить SQLite-блокировку каталога данных");
   } catch {
     guard.close();
     throw new Error("Каталог данных используется процессом с эксклюзивной блокировкой; дождитесь завершения операции или остановите редактор");
