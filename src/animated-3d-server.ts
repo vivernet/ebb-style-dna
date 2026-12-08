@@ -176,7 +176,7 @@ const readJsonBody = async (request: IncomingMessage): Promise<unknown> => {
 export const startAnimated3dServer = async (options: AnimatedServerOptions): Promise<AnimatedServerHandle> => {
   const root = resolve(options.rootDirectory);
   const manifestPath = resolve(root, "manifest.json");
-  const manifest = await validateAnimatedVariantManifest(manifestPath);
+  const manifest = await validateAnimatedVariantManifest(manifestPath, { allowHistoricalBrowserReport: true });
   const reportToken = randomBytes(32).toString("base64url");
   const monotonicNow = options.clock ?? readMonotonicTime;
   const page = renderHarnessPage(reportToken);
@@ -200,6 +200,8 @@ export const startAnimated3dServer = async (options: AnimatedServerOptions): Pro
     /** Длительность принятого замера по серверным часам. */
     durationMs?: number;
   }>();
+  let reportSaved = false;
+  let reportSaving = false;
   const server: Server = createServer(/** Обрабатывает значение текущего шага. */ async (request, response) => {
     try {
       const isPost = request.method === "POST";
@@ -274,9 +276,12 @@ export const startAnimated3dServer = async (options: AnimatedServerOptions): Pro
         return;
       }
       if (request.method === "POST" && requestUrl.pathname === "/api/report") {
+        if (reportSaved || reportSaving) throw new Error("Отчёт этого прогона уже сохранён или сохраняется");
         for (const method of ["glb", "prerender"] as const) {
           if (!measurements.get(method)?.durationMs) throw new Error(`Сервер не подтвердил завершение замера ${method}`);
         }
+        reportSaving = true;
+        try {
         const input = animatedBrowserReportInputSchema.parse(await readJsonBody(request));
         const report: AnimatedBrowserReport = { ...input, measurementDurationMs: { glb: measurements.get("glb")!.durationMs!, prerender: measurements.get("prerender")!.durationMs! } };
         const expected = {
@@ -295,14 +300,17 @@ export const startAnimated3dServer = async (options: AnimatedServerOptions): Pro
           ...(expected.totalPayload ? [] : [`Суммарный payload ${report.assetPayloadBytes} байт превышает лимит 20 MiB.`]),
         ];
         if (JSON.stringify(expectedBlockReasons) !== JSON.stringify(report.blockReasons)) throw new Error("Отчёт браузера не содержит точные причины всех проваленных бюджетов");
-        const reportPath = resolve(root, "browser-report.json");
+        const currentManifest = JSON.parse(await readFile(manifestPath, "utf8")) as Record<string, unknown>;
         const reportText = `${JSON.stringify(report, null, 2)}\n`;
-        const temporaryReportPath = resolve(root, `.browser-report.${randomBytes(8).toString("hex")}.tmp`);
+        const reportFileName = currentManifest.browserReport === undefined
+          ? "browser-report.json"
+          : `browser-report-${randomBytes(8).toString("hex")}.json`;
+        const reportPath = resolve(root, reportFileName);
+        const temporaryReportPath = resolve(root, `.${reportFileName}.${randomBytes(8).toString("hex")}.tmp`);
         const temporaryManifestPath = resolve(root, `.manifest.${randomBytes(8).toString("hex")}.tmp`);
         let reportLinked = false;
         try {
-          const currentManifest = JSON.parse(await readFile(manifestPath, "utf8")) as Record<string, unknown>;
-          currentManifest.browserReport = { path: "browser-report.json", sha256: animatedSha256(reportText), bytes: Buffer.byteLength(reportText) };
+          currentManifest.browserReport = { path: reportFileName, sha256: animatedSha256(reportText), bytes: Buffer.byteLength(reportText) };
           await writeFile(temporaryReportPath, reportText, { flag: "wx" });
           await link(temporaryReportPath, reportPath);
           reportLinked = true;
@@ -310,6 +318,7 @@ export const startAnimated3dServer = async (options: AnimatedServerOptions): Pro
           await writeFile(temporaryManifestPath, `${JSON.stringify(currentManifest, null, 2)}\n`, { flag: "wx" });
           const { rename } = await import("node:fs/promises");
           await rename(temporaryManifestPath, manifestPath);
+          reportSaved = true;
         } catch (error) {
           await Promise.all([
             /** Удаляет только временный файл текущего запроса, если он ещё существует. */
@@ -322,6 +331,9 @@ export const startAnimated3dServer = async (options: AnimatedServerOptions): Pro
         }
         sendJson(response, 201, { saved: true, sha256: animatedSha256(reportText) });
         return;
+        } finally {
+          if (!reportSaved) reportSaving = false;
+        }
       }
       sendJson(response, 404, { error: "Страница не найдена" });
     } catch (error) {

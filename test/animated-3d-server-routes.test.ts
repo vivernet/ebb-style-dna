@@ -16,10 +16,11 @@ vi.mock("../src/animated-3d-assets.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../src/animated-3d-assets.js")>();
   return {
     ...actual,
-    validateAnimatedVariantManifest: async () => fakeManifest,
+    validateAnimatedVariantManifest: vi.fn(async () => fakeManifest),
   };
 });
 
+import { validateAnimatedVariantManifest } from "../src/animated-3d-assets.js";
 import { startAnimated3dServer } from "../src/animated-3d-server.js";
 
 /** Полученный ответ локального HTTP запроса. */
@@ -114,6 +115,7 @@ describe("HTTP протокол локального анимационного 
     await writeFile(manifestPath, initialManifest);
     let now = 0;
     const server = await startAnimated3dServer({ rootDirectory: root, port: 0, clock: () => now, threeRoot });
+    expect(vi.mocked(validateAnimatedVariantManifest)).toHaveBeenLastCalledWith(manifestPath, { allowHistoricalBrowserReport: true });
     try {
       const origin = `http://127.0.0.1:${server.port}`;
       const host = `127.0.0.1:${server.port}`;
@@ -183,7 +185,53 @@ describe("HTTP протокол локального анимационного 
       expect(accepted.status).toBe(201);
       const report = JSON.parse(await readFile(join(root, "browser-report.json"), "utf8")) as { schemaVersion: string; measurementDurationMs: { glb: number; prerender: number } };
       expect(report).toMatchObject({ schemaVersion: "1.1", measurementDurationMs: { glb: 30_000, prerender: 30_000 } });
-      expect(JSON.parse(await readFile(manifestPath, "utf8"))).toMatchObject({ browserReport: { path: "browser-report.json" } });
+      const savedManifest = await readFile(manifestPath);
+      expect(JSON.parse(savedManifest.toString("utf8"))).toMatchObject({ browserReport: { path: "browser-report.json" } });
+      expect((await send(server.port, "/api/report", { method: "POST", headers: jsonHeaders, body: createReportInput() })).status).toBe(400);
+      expect(await readFile(manifestPath)).toEqual(savedManifest);
+    } finally {
+      await server.close();
+    }
+  });
+
+  it("сохраняет исторический report 1.0 и добавляет новый report 1.1 отдельным файлом", async () => {
+    const root = await mkdtemp(join(tmpdir(), "ebb-plan12-historical-report-"));
+    temporaryRoots.push(root);
+    const manifestPath = join(root, "manifest.json");
+    const threeRoot = join(root, "three");
+    await mkdir(join(threeRoot, "examples/jsm/loaders"), { recursive: true });
+    await mkdir(join(threeRoot, "examples/jsm/utils"), { recursive: true });
+    await mkdir(join(threeRoot, "build"), { recursive: true });
+    await writeFile(join(threeRoot, "examples/jsm/loaders/GLTFLoader.js"), "export class GLTFLoader {}\n");
+    await writeFile(join(threeRoot, "examples/jsm/utils/BufferGeometryUtils.js"), "export {};\n");
+    await writeFile(join(threeRoot, "build/three.module.js"), "export {};\n");
+    const historicalReport = Buffer.from('{"schemaVersion":"1.0","event":"WIN"}\n');
+    await writeFile(join(root, "browser-report.json"), historicalReport);
+    await writeFile(manifestPath, JSON.stringify({
+      schemaVersion: "1.0",
+      browserReport: { path: "browser-report.json", sha256: "historical-hash", bytes: historicalReport.byteLength },
+    }));
+    let now = 0;
+    const server = await startAnimated3dServer({ rootDirectory: root, port: 0, clock: () => now, threeRoot });
+    try {
+      const origin = `http://127.0.0.1:${server.port}`;
+      const page = await send(server.port, "/");
+      const token = page.body.match(/const reportToken="([A-Za-z0-9_-]+)";/u)?.[1];
+      expect(page.status).toBe(200);
+      expect(token).toBeTruthy();
+      const headers = { origin, "x-ebb-report-token": token! };
+      for (const method of ["glb", "prerender"] as const) {
+        expect((await send(server.port, "/api/measurement/warmup/start", { method: "POST", headers, body: { method } })).status).toBe(200);
+        now += 5_000;
+        expect((await send(server.port, "/api/measurement/start", { method: "POST", headers, body: { method } })).status).toBe(200);
+        now += 30_000;
+        expect((await send(server.port, "/api/measurement/finish", { method: "POST", headers, body: { method } })).status).toBe(200);
+      }
+      expect((await send(server.port, "/api/report", { method: "POST", headers, body: createReportInput() })).status).toBe(201);
+      const updatedManifest = JSON.parse(await readFile(manifestPath, "utf8")) as { browserReport: { path: string } };
+      expect(updatedManifest.browserReport.path).not.toBe("browser-report.json");
+      expect(await readFile(join(root, "browser-report.json"))).toEqual(historicalReport);
+      expect(JSON.parse(await readFile(join(root, updatedManifest.browserReport.path), "utf8"))).toMatchObject({ schemaVersion: "1.1" });
     } finally {
       await server.close();
     }

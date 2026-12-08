@@ -1000,8 +1000,21 @@ const extractGlbRestProfile = (asset: GlbAsset, boneNames: string[]): {
   return { transforms, inverseBindMatrices: readAccessor(asset.document, asset.binary, skin.inverseBindMatrices) };
 };
 
-/** Проверяет complete-манифест Plan-8 и повторно сверяет все входы/выходы. */
-export const validateAnimatedVariantManifest = async (manifestPath: string): Promise<AnimatedVariantManifest> => {
+/** Настройки проверки анимационного манифеста для режима локального повторного замера. */
+interface AnimatedVariantValidationOptions {
+  /** Разрешает открыть пакет с историческим browser-report 1.0 для нового замера; не делает его актуальной приёмкой. */
+  allowHistoricalBrowserReport?: boolean;
+}
+
+/** Проверяет complete-манифест Plan-8 и повторно сверяет все входы/выходы.
+ * @param manifestPath Путь к манифесту анимационной поставки.
+ * @param options Настройки проверки; актуальная приёмка по умолчанию отклоняет исторический report 1.0.
+ * @returns Проверенный манифест пакета.
+ */
+export const validateAnimatedVariantManifest = async (
+  manifestPath: string,
+  options: AnimatedVariantValidationOptions = {},
+): Promise<AnimatedVariantManifest> => {
   const resolvedManifestPath = resolve(manifestPath);
   const root = dirname(resolvedManifestPath);
   const manifest = animatedVariantManifestSchema.parse(JSON.parse(await readFile(resolvedManifestPath, "utf8")) as unknown);
@@ -1098,16 +1111,21 @@ export const validateAnimatedVariantManifest = async (manifestPath: string): Pro
   if (animatedMetrics.materialNames.join("\n") !== manifest.rig.materialNames.join("\n")) throw new Error("Material slots в animated.glb не совпадают с rig manifest");
   if (manifest.browserReport) {
     const reportBytes = await verifyAnimatedArtifact(root, manifest.browserReport);
-    const report = parseAnimatedBrowserReport(reportBytes.toString("utf8"));
-    if (report.assetPayloadBytes !== report.methods.glb.payloadBytes + report.methods.prerender.payloadBytes) throw new Error("Сумма payload в browser-report не совпадает с отдельными методами");
-    const expectedBudgets = {
-      glb: { load: report.methods.glb.loadMs <= 2000, frameP95: isAnimatedFrameP95WithinBudget(report.methods.glb.p95FrameMs), payload: report.methods.glb.payloadBytes <= 20 * 1024 * 1024 },
-      prerender: { load: report.methods.prerender.loadMs <= 2000, frameP95: isAnimatedFrameP95WithinBudget(report.methods.prerender.p95FrameMs), payload: report.methods.prerender.payloadBytes <= 20 * 1024 * 1024 },
-      totalPayload: report.assetPayloadBytes <= 20 * 1024 * 1024,
-    };
-    if (JSON.stringify(expectedBudgets) !== JSON.stringify(report.budgets)) throw new Error("Budget статусы browser-report не совпадают с метриками");
-    if (report.measurementDurationMs.glb < 30_000 || report.measurementDurationMs.glb > 31_000 || report.measurementDurationMs.prerender < 30_000 || report.measurementDurationMs.prerender > 31_000) {
-      throw new Error("Browser-report содержит измерительные окна вне диапазона 30 000–31 000 мс");
+    const reportValue = JSON.parse(reportBytes.toString("utf8")) as unknown;
+    const isHistoricalReport = typeof reportValue === "object" && reportValue !== null
+      && "schemaVersion" in reportValue && reportValue.schemaVersion === "1.0";
+    if (!(options.allowHistoricalBrowserReport && isHistoricalReport)) {
+      const report = parseAnimatedBrowserReport(reportBytes.toString("utf8"));
+      if (report.assetPayloadBytes !== report.methods.glb.payloadBytes + report.methods.prerender.payloadBytes) throw new Error("Сумма payload в browser-report не совпадает с отдельными методами");
+      const expectedBudgets = {
+        glb: { load: report.methods.glb.loadMs <= 2000, frameP95: isAnimatedFrameP95WithinBudget(report.methods.glb.p95FrameMs), payload: report.methods.glb.payloadBytes <= 20 * 1024 * 1024 },
+        prerender: { load: report.methods.prerender.loadMs <= 2000, frameP95: isAnimatedFrameP95WithinBudget(report.methods.prerender.p95FrameMs), payload: report.methods.prerender.payloadBytes <= 20 * 1024 * 1024 },
+        totalPayload: report.assetPayloadBytes <= 20 * 1024 * 1024,
+      };
+      if (JSON.stringify(expectedBudgets) !== JSON.stringify(report.budgets)) throw new Error("Budget статусы browser-report не совпадают с метриками");
+      if (report.measurementDurationMs.glb < 30_000 || report.measurementDurationMs.glb > 31_000 || report.measurementDurationMs.prerender < 30_000 || report.measurementDurationMs.prerender > 31_000) {
+        throw new Error("Browser-report содержит измерительные окна вне диапазона 30 000–31 000 мс");
+      }
     }
   }
   return manifest;
