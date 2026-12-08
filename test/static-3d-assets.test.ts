@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
-import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { copyFile, cp, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, extname, join, resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import sharp from "sharp";
 import { createHandoff } from "../src/operations.js";
@@ -309,6 +309,106 @@ describe("статические 3D-ассеты Plan-7", () => {
     await expect(validateStaticVariantManifest(copiedManifestPath)).rejects.toThrow("Путь выходит за корень");
     const bytes = await readFile(join(sourceRoot, original.artifacts.frame.path));
     expect(createHash("sha256").update(bytes).digest("hex")).toBe(original.artifacts.frame.sha256);
+  });
+
+  /** Отклоняет внешний symlink для манифеста, стилевого входа и каждого упаковываемого артефакта. */
+  it.each(["styleInput", "source", "glb", "frame", "texture"] as const)(
+    "не читает и не упаковывает %s через ссылку за корень",
+    async (role) => {
+      const sourceManifest = variantManifest("bell-passport-v1");
+      const sourceRoot = dirname(sourceManifest);
+      const testRoot = await mkdtemp(join(tmpdir(), "ebb-plan12-symlink-"));
+      temporaryRoots.push(testRoot);
+      const packageRoot = join(testRoot, "package");
+      await cp(sourceRoot, packageRoot, { recursive: true });
+      const manifestPath = join(packageRoot, "manifest.json");
+      const copied = JSON.parse(await readFile(manifestPath, "utf8")) as {
+        styleInput: { path: string; sha256: string };
+        artifacts: Record<"source" | "glb" | "frame" | "texture", { path: string; sha256: string }>;
+      };
+      const record = role === "styleInput" ? copied.styleInput : copied.artifacts[role];
+      const originalPath = join(packageRoot, record.path);
+      const outsidePath = join(testRoot, `outside-${role}${extname(record.path)}`);
+      const linkName = `escaped-${role}${extname(record.path)}`;
+      const linkPath = join(packageRoot, linkName);
+      await cp(originalPath, outsidePath);
+      await symlink(outsidePath, linkPath);
+      record.path = linkName;
+      await writeFile(manifestPath, `${JSON.stringify(copied, null, 2)}\n`);
+
+      const outputPath = join(testRoot, "external-job");
+      await expect(prepareStaticExternalJob(manifestPath, outputPath)).rejects.toThrow("Файл разрешается вне корня пакета");
+      await expect(readFile(join(outputPath, "external-job.json"))).rejects.toThrow();
+      expect(sha256Bytes(await readFile(outsidePath))).toBe(record.sha256);
+    },
+  );
+
+  /** Принимает внутренний alias-файл, но использует его канонический источник при упаковке. */
+  it("упаковывает внутреннюю символическую ссылку как обычный проверенный файл", async () => {
+    const sourceManifest = variantManifest("bell-passport-v1");
+    const sourceRoot = dirname(sourceManifest);
+    const testRoot = await mkdtemp(join(tmpdir(), "ebb-plan12-internal-symlink-"));
+    temporaryRoots.push(testRoot);
+    const packageRoot = join(testRoot, "package");
+    await cp(sourceRoot, packageRoot, { recursive: true });
+    const manifestPath = join(packageRoot, "manifest.json");
+    const copied = JSON.parse(await readFile(manifestPath, "utf8")) as {
+      styleInput: { path: string; sha256: string };
+    };
+    const originalPath = join(packageRoot, copied.styleInput.path);
+    const linkPath = join(packageRoot, "style-input-alias.json");
+    await symlink(originalPath, linkPath);
+    copied.styleInput.path = "style-input-alias.json";
+    await writeFile(manifestPath, `${JSON.stringify(copied, null, 2)}\n`);
+
+    const outputPath = join(testRoot, "external-job");
+    const jobPath = await prepareStaticExternalJob(manifestPath, outputPath);
+    const packageManifest = JSON.parse(await readFile(join(outputPath, "request-manifest.json"), "utf8")) as {
+      styleInput: { path: string; sha256: string };
+    };
+    expect(await readFile(join(outputPath, packageManifest.styleInput.path))).toEqual(await readFile(originalPath));
+    expect(sha256Bytes(await readFile(join(outputPath, packageManifest.styleInput.path)))).toBe(packageManifest.styleInput.sha256);
+    expect(jobPath).toBe(join(outputPath, "external-job.json"));
+  });
+
+  /** Очищает все завершившиеся копии, если одна из записей внешнего пакета падает. */
+  it("удаляет частичный пакет после ошибки копирования и сохраняет исходник", async () => {
+    const sourceManifest = variantManifest("bell-passport-v1");
+    const sourceRoot = dirname(sourceManifest);
+    const testRoot = await mkdtemp(join(tmpdir(), "ebb-plan12-copy-failure-"));
+    temporaryRoots.push(testRoot);
+    const packageRoot = join(testRoot, "package");
+    await cp(sourceRoot, packageRoot, { recursive: true });
+    const manifestPath = join(packageRoot, "manifest.json");
+    const originalManifest = await readFile(manifestPath);
+    let copyNumber = 0;
+    const failingCopy = async (source: string, destination: string): Promise<void> => {
+      copyNumber += 1;
+      if (copyNumber === 2) throw new Error("Тестовый сбой копирования");
+      await copyFile(source, destination);
+    };
+    const outputPath = join(testRoot, "external-job");
+
+    await expect(prepareStaticExternalJob(manifestPath, outputPath, { copyFile: failingCopy })).rejects.toThrow("Тестовый сбой копирования");
+    await expect(readdir(outputPath)).rejects.toMatchObject({ code: "ENOENT" });
+    expect(await readFile(manifestPath)).toEqual(originalManifest);
+    expect(copyNumber).toBe(5);
+  });
+
+  /** Отклоняет манифест, который сам разрешается за пределы своего каталога пакета. */
+  it("отклоняет внешний symlink на манифест", async () => {
+    const sourceManifest = variantManifest("bell-passport-v1");
+    const sourceRoot = dirname(sourceManifest);
+    const testRoot = await mkdtemp(join(tmpdir(), "ebb-plan12-manifest-symlink-"));
+    temporaryRoots.push(testRoot);
+    const packageRoot = join(testRoot, "package");
+    await cp(sourceRoot, packageRoot, { recursive: true });
+    const outsideManifest = join(testRoot, "outside-manifest.json");
+    await cp(join(packageRoot, "manifest.json"), outsideManifest);
+    const manifestAlias = join(packageRoot, "manifest-alias.json");
+    await symlink(outsideManifest, manifestAlias);
+
+    await expect(validateStaticVariantManifest(manifestAlias)).rejects.toThrow("Манифест разрешается вне корня пакета");
   });
 
   /** Переносит полный результат в чистый каталог и проверяет защиту от повторного использования ID. */

@@ -1,15 +1,15 @@
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir, open, readFile, rm } from "node:fs/promises";
 import { realpathSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
-import { userInfo } from "node:os";
+import { dirname, isAbsolute, join, resolve } from "node:path";
+import { homedir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
 
 /** Имя временного маркера эксклюзивного доступа к каталогу редактора. */
 const DATA_DIRECTORY_LOCK_FILE = ".ebb-style-dna-process.lock";
 
-/** Подкаталог домашнего кеша для стабильных межпроцессных guard-баз. */
-const DATA_DIRECTORY_GUARD_DIRECTORY = join(".cache", "ebb-style-dna", "locks");
+/** Подкаталог XDG-кеша для стабильных межпроцессных guard-баз. */
+const DATA_DIRECTORY_GUARD_DIRECTORY = join("ebb-style-dna", "locks");
 
 /** Данные владельца локального маркера блокировки. */
 interface DataDirectoryLockRecord {
@@ -38,13 +38,18 @@ export const dataDirectoryLockPath = (dataDirectory: string): string =>
   resolve(dataDirectory, DATA_DIRECTORY_LOCK_FILE);
 
 /** Возвращает внешний постоянный SQLite-файл, не затрагиваемый очисткой каталога данных.
+ * Использует абсолютный `XDG_CACHE_HOME`, когда он задан, иначе домашний каталог `.cache`.
  * @param dataDirectory Существующий каталог приложения.
  * @returns Путь guard-файла по хэшу канонического пути каталога.
  */
 export const dataDirectoryGuardPath = (dataDirectory: string): string => {
   const canonicalPath = realpathSync(dataDirectory);
   const directoryHash = createHash("sha256").update(canonicalPath).digest("hex");
-  return join(userInfo().homedir, DATA_DIRECTORY_GUARD_DIRECTORY, `${directoryHash}.sqlite`);
+  const configuredCacheHome = process.env.XDG_CACHE_HOME;
+  const cacheHome = configuredCacheHome && isAbsolute(configuredCacheHome)
+    ? configuredCacheHome
+    : join(homedir(), ".cache");
+  return join(cacheHome, DATA_DIRECTORY_GUARD_DIRECTORY, `${directoryHash}.sqlite`);
 };
 
 /**

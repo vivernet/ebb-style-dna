@@ -8,11 +8,11 @@
 
 ### Requirement: Закреплённая конфигурация mise
 
-Проект MUST объявлять Node.js `24.22.3` и pnpm `11.25.0` в `mise.toml` и фиксировать разрешённые версии в `mise.lock` для `linux-x64`, `windows-x64`, `macos-x64` и `macos-arm64`. Установка, требующая зафиксированных версий, MUST использовать режим `mise install --locked` и MUST завершаться ошибкой при отсутствии записи для целевой платформы.
+Проект MUST объявлять Node.js `24.22.3` и pnpm `11.25.0` в `mise.toml` и фиксировать разрешённые версии в `mise.lock` для `macos-x64`, `macos-arm64` и `linux-x64`. Установка, требующая зафиксированных версий, MUST использовать режим `mise install --locked` и MUST завершаться ошибкой при отсутствии записи для целевой платформы.
 
 #### Scenario: Установка на поддерживаемой платформе
 
-- **WHEN** разработчик запускает `mise install --locked` на заявленной ОС и архитектуре
+- **WHEN** разработчик запускает `mise install --locked` на поддерживаемой macOS-архитектуре или Linux x64
 - **THEN** доступны Node.js `24.22.3` и pnpm `11.25.0`
 - **AND** версии разрешены по записи `mise.lock` для этой платформы
 
@@ -37,15 +37,26 @@
 - **THEN** проверка завершается ошибкой
 - **AND** сообщает, какие файлы и значения расходятся
 
-### Requirement: Одинаковые инструменты в CI
+### Requirement: Инструкция для macOS и Linux
 
-GitHub Actions MUST устанавливать mise версии `2026.12.3` и инструменты из `mise.lock` через официальный `jdx/mise-action` на существующей матрице `ubuntu-latest` и `windows-latest`. После установки инструментов каждый job MUST выполнять `pnpm install --frozen-lockfile` и `pnpm verify`. Кэш MUST NOT быть необходимым условием успешной чистой установки.
+Инструкции MUST описывать чистую установку, запуск и проверку проекта на macOS (Apple Silicon и Intel) и Linux x64. Текущие инструкции MUST не объявлять неподдерживаемые ОС целью поддержки или CI. Требования прочитать декларативный `mise.toml`, установить инструменты в locked-режиме и поддерживать согласованность версий сохраняются.
 
-#### Scenario: Проверки на Linux и Windows
+#### Scenario: Подготовка чистого checkout на поддерживаемой ОС
 
-- **WHEN** CI выполняет Linux- и Windows-job на чистых исполнителях
-- **THEN** mise устанавливает Node.js `24.22.3` и pnpm `11.25.0` из lockfile
-- **AND** установка зависимостей и `pnpm verify` завершаются успешно в обоих job
+- **WHEN** разработчик готовит чистый checkout на macOS или Linux x64 без shell activation
+- **THEN** он может установить закреплённые инструменты через `mise install --locked`
+- **AND** выполнить обычные команды проекта через `mise exec`
+- **AND** версии в `mise.toml`, `.node-version`, `engines.node` и `packageManager` совпадают
+
+### Requirement: Одинаковые инструменты в CI на macOS и Linux
+
+GitHub Actions MUST устанавливать mise версии `2026.12.3` и инструменты из `mise.lock` через официальный `jdx/mise-action` на `macos-latest` и `ubuntu-latest`. Отдельная проверка lockfile через Mise CLI не требуется. Job MUST выполнять `pnpm install --frozen-lockfile` и `pnpm verify`. Кэш MUST NOT быть необходимым условием успешной чистой установки.
+
+#### Scenario: Проверки на macOS и Linux
+
+- **WHEN** CI запускается на чистых исполнителях `macos-latest` и `ubuntu-latest`
+- **THEN** mise устанавливает Node.js `24.22.3` и pnpm `11.25.0` из lockfile на каждом исполнителе
+- **AND** установка зависимостей и `pnpm verify` завершаются успешно на обеих системах
 
 ### Requirement: Безопасная конфигурация проекта
 

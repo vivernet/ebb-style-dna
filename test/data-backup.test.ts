@@ -1,6 +1,6 @@
 import { spawn, spawnSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { access, cp, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
+import { access, cp, mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { once } from "node:events";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -398,6 +398,23 @@ describe("резервное копирование локального про�
       expect(marker.pid).toBe(process.pid);
     } finally {
       await activeLock.release();
+    }
+  });
+
+  it("размещает межпроцессную блокировку в абсолютном XDG_CACHE_HOME", async () => {
+    const root = await mkdtemp(join(tmpdir(), "ebb-backup-xdg-cache-"));
+    temporaryDirectories.push(root);
+    const source = join(root, "source");
+    const cacheHome = join(root, "xdg-cache");
+    await mkdir(source);
+    const previousCacheHome = process.env.XDG_CACHE_HOME;
+    process.env.XDG_CACHE_HOME = cacheHome;
+    try {
+      const directoryHash = createHash("sha256").update(await realpath(source)).digest("hex");
+      expect(dataDirectoryGuardPath(source)).toBe(join(cacheHome, "ebb-style-dna", "locks", `${directoryHash}.sqlite`));
+    } finally {
+      if (previousCacheHome === undefined) delete process.env.XDG_CACHE_HOME;
+      else process.env.XDG_CACHE_HOME = previousCacheHome;
     }
   });
 
