@@ -1,0 +1,47 @@
+{
+  "runId": "6b529020-285c-4f7c-a9d3-c37dc6226a59",
+  "createdAt": "2026-12-08T01:25:34.841Z",
+  "status": "passed",
+  "environment": {
+    "platform": "linux",
+    "architecture": "x64",
+    "osRelease": "6.18.64",
+    "osName": "Debian GNU/Linux 13 (trixie)",
+    "cpuModel": "INTEL(R) XEON(R) PLATINUM 8573C",
+    "cpuCount": 5,
+    "totalMemoryBytes": 18882637824,
+    "freeMemoryBytes": 17976123392,
+    "freeDiskBytes": 31298383872,
+    "node": "v24.22.3",
+    "pnpm": "11.25.0"
+  },
+  "references": {
+    "catalogId": "catalog-84ed417f8e84e81ed6b3cad9a9768cd737cad4e77455a2f03ae56574bed92fc3",
+    "count": 3,
+    "analysisStatus": "not-run"
+  },
+  "ui": {
+    "status": "page-loaded"
+  },
+  "httpApi": {
+    "status": "style-created-approved-job-started-result-imported-and-read",
+    "routes": [
+      "POST /api/styles",
+      "POST /api/styles/:styleId/approve",
+      "POST /api/styles/:styleId/jobs",
+      "POST /api/executions/:id/start",
+      "POST /api/executions/:id/import",
+      "GET /api/executions/:id/assets/:filename"
+    ],
+    "styleId": "plan-9-release-d0431fb4-91c4-4d3c-a3a9-f9d244b3f1ca",
+    "filename": "release-smoke.png",
+    "sha256": "b87ef870ac9081f2520e1d9f59c0a18353b5be2adede0ebdb3563c1ecef5f3fa"
+  },
+  "phaseTimesMs": {
+    "cliImportAndAnalysisMs": 648.077587,
+    "webPageMs": 25.864953000000014,
+    "httpApiPathMs": 132.736308
+  },
+  "peakObservedRssBytes": 154460160,
+  "memoryScope": "сумма RSS acceptance-процесса и наблюдаемого дочернего CLI; Cloud-стенд, не целевой Mac"
+}

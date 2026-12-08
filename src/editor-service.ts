@@ -5,6 +5,7 @@ import { resolve } from "node:path";
 import { analyzeReferenceCatalog, createReferenceDraft } from "./reference-analysis.js";
 import { getReferenceCatalogId, readReferenceCatalog, referenceCatalogSchema } from "./reference-catalog.js";
 import { EditorStore, type EditorRevision, type SaveRevisionResult } from "./editor-store.js";
+import { acquireDataDirectoryLock } from "./data-directory-lock.js";
 import { editorPage } from "./editor-page.js";
 import { assetStudyPage } from "./asset-study-page.js";
 import { assetStudyRatingSchema, authorizeAndStartAssetStudy, prepareAssetStudy } from "./asset-study.js";
@@ -515,8 +516,15 @@ const sanitizeSaveResult = (result: SaveRevisionResult): SaveRevisionResult => r
 export const startEditorServer = async (options: EditorServerOptions): Promise<EditorServerHandle> => {
   const dataDirectory = resolve(options.dataDirectory);
   await mkdir(dataDirectory, { recursive: true });
-  const store = new EditorStore(dataDirectory);
-  await recoverInterruptedExecutions(store, dataDirectory);
+  const dataLock = await acquireDataDirectoryLock(dataDirectory, "локальный редактор");
+  let store: EditorStore;
+  try {
+    store = new EditorStore(dataDirectory);
+    await recoverInterruptedExecutions(store, dataDirectory);
+  } catch (error) {
+    await dataLock.release();
+    throw error;
+  }
   const token = randomBytes(24).toString("hex");
   let boundPort = options.port;
   const server: Server = createServer(
@@ -1129,29 +1137,39 @@ export const startEditorServer = async (options: EditorServerOptions): Promise<E
       sendJson(response, 400, { error: redactLocalPaths(message) });
     }
   });
-  await new Promise<void>(
-    /** Ожидает успешного старта HTTP-сокета или сообщает системную ошибку. */
-    (resolvePromise, reject) => {
-    server.once("error", reject);
-    server.listen(options.port, "127.0.0.1", /** Разрешает запросы после успешной привязки порта. */ () => {
-      server.removeListener("error", reject);
-      resolvePromise();
+  try {
+    await new Promise<void>(
+      /** Ожидает успешного старта HTTP-сокета или сообщает системную ошибку. */
+      (resolvePromise, reject) => {
+      server.once("error", reject);
+      server.listen(options.port, "127.0.0.1", /** Разрешает запросы после успешной привязки порта. */ () => {
+        server.removeListener("error", reject);
+        resolvePromise();
+      });
     });
-  });
+  } catch (error) {
+    store.close();
+    await dataLock.release();
+    throw error;
+  }
   const boundAddress = server.address();
   boundPort = boundAddress && typeof boundAddress !== "string" ? boundAddress.port : options.port;
   return {
     port: boundPort,
     /** Останавливает сервер до закрытия базы данных. */
     close: async () => {
-      await new Promise<void>(
-        /** Ждёт завершения активных HTTP ответов. */
-        (resolvePromise, reject) => server.close(
-          /** Завершает ожидание с результатом системного вызова close. */
-          (error) => error ? reject(error) : resolvePromise(),
-        ),
-      );
-      store.close();
+      try {
+        await new Promise<void>(
+          /** Ждёт завершения активных HTTP ответов. */
+          (resolvePromise, reject) => server.close(
+            /** Завершает ожидание с результатом системного вызова close. */
+            (error) => error ? reject(error) : resolvePromise(),
+          ),
+        );
+        store.close();
+      } finally {
+        await dataLock.release();
+      }
     },
   };
 };

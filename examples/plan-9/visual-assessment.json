@@ -1,0 +1,30 @@
+{
+  "assessmentVersion": 1,
+  "briefId": "bell",
+  "subject": "Маячный колокол с различимым языком",
+  "profile": {
+    "format": "image/png",
+    "width": 512,
+    "height": 512,
+    "channels": "RGBA",
+    "background": "transparent"
+  },
+  "styleReview": {
+    "G1": "Яркий блик расположен в верхней левой части колокола.",
+    "G2": "Плоский охристый тон и холодная теневая область дают две ступени; светлый контур отделяет корпус.",
+    "S1": "Центральный тёмный язык различим в просмотре 64 × 64.",
+    "briefMatch": true,
+    "deviations": []
+  },
+  "technical": {
+    "svgRenderedToPng": true,
+    "pngDecoded": true,
+    "pngDimensions": "512 × 512",
+    "alphaChannel": true,
+    "reviewedAt64px": true
+  },
+  "sha256": {
+    "sourceSvg": "2d3d8c7bfd1bb4561a6880088618a7bad9f5bf0989fdb918d80ca4950b616873",
+    "resultPng": "1166680c658f035a2570b8f5b94bcc092ac5b68c6bc973f89b8e39edee55cd78"
+  }
+}

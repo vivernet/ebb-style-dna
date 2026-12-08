@@ -1,0 +1,42 @@
+{
+  "createdAt": "2026-12-08",
+  "host": "macOS 26.5.2 arm64 Apple M4 Pro",
+  "symphonyRelease": "openai/symphony v0.0.3 macos_arm64",
+  "binarySha256": "b85d78b25cd5cacff92424416f6a3af7cafee5d675f56b5cd26d22d601c2026d",
+  "binaryChecksum": "verified against the publisher-provided .sha256 file",
+  "codexCli": "0.174.0-alpha.17",
+  "codexAppServerInitialize": "passed; JSON-RPC initialize returned macOS/arm64 userAgent",
+  "symphonyRun": "passed with user authorization for --i-understand-that-this-will-be-running-without-the-usual-guardrails",
+  "tracker": "Synthetic embedded memory issue GH-9209; no external tracker or network used",
+  "branch": "plan-9",
+  "baseSha": "ff0aab8872b9231c011552ba4af183a9bd428ca4",
+  "sourceCheckout": "/Users/vivernet/Developer/plan9-symphony-test-source",
+  "issueCheckout": "/Users/vivernet/Developer/plan9-symphony-workspaces/GH-9209",
+  "workflowFile": "/tmp/plan9-symphony-final/WORKFLOW_MEMORY.md",
+  "taskAndRecovery": "passed: Symphony dispatched the synthetic task through Codex app-server; after the checkpoint was recorded, the Symphony supervisor was interrupted and restarted with the same workflow and GH-9209 workspace. The restarted run used a new Codex session and preserved the existing checkpoint byte-for-byte.",
+  "interruptionAndResume": {
+    "firstInvocation": "/Users/vivernet/Developer/symphony-plan9/bin/symphony-v0.0.3-macos_arm64 --i-understand-that-this-will-be-running-without-the-usual-guardrails --logs-root /tmp/plan9-symphony-final/logs /tmp/plan9-symphony-final/WORKFLOW_MEMORY.md",
+    "interruptMethod": "After the first task wrote the checkpoint, force-terminate the Symphony supervisor process; leave the GH-9209 checkout in place.",
+    "resumeMethod": "Run the identical firstInvocation again. Symphony re-dispatches the same GH-9209 issue in the existing workspace; Codex app-server reports a new session ID.",
+    "sessionBeforeInterrupt": "01a25330-7ef4-7df2-a8b6-b0ccb413cd5d-01a25330-8146-74e3-a8e6-714571e6d2a4",
+    "sessionAfterResume": "01a25332-442a-7ae3-bcfe-1a1e98bf9490-01a25332-4460-7010-9e29-349a2c5dc345"
+  },
+  "recoveryCheckpoint": {
+    "runId": "plan9-symphony-recovery-final-20261208",
+    "path": "docs/recovery/plan9-run-id.txt",
+    "lines": [
+      "runId: plan9-symphony-recovery-final-20261208",
+      "task: verify local Symphony recovery"
+    ],
+    "sha256": "c02d316b54c03afdc1d304ae82a7c39d19d75253ef221cc281c04f885e5794b6",
+    "sizeBytes": 83,
+    "mtimeEpochBeforeRestart": 1796692128,
+    "mtimeEpochAfterRestart": 1796692128,
+    "unchangedAfterRestart": true
+  },
+  "temporaryFixture": "An embedded memory tracker issue was injected into Symphony's bundled sys.config for the local test and the original config was restored; restored SHA-256 1cd9fe28873df8b60dc6ba6844a0e288be84f1910a76dac05f1bf214cf412101",
+  "limitations": [
+    "Synthetic local task only; this does not validate an external tracker integration.",
+    "The synthetic local memory tracker does not validate an external tracker integration."
+  ]
+}

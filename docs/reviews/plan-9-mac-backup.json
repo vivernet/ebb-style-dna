@@ -1,0 +1,24 @@
+{
+  "runId": "2a55265e-a135-453d-a560-0a58343bcf71",
+  "createdAt": "2026-12-07T23:38:37.819Z",
+  "status": "passed",
+  "host": "macOS 26.5.2 arm64 Apple M4 Pro",
+  "cli": "node dist/cli.js backup create / restore",
+  "fileCount": 12,
+  "manifestSha256": "bd1a3256b36ec023e106ca441ecc3b8624100a3ce24cca8670d1215c120aaab7",
+  "createdAndRestoredFileListsMatch": true,
+  "everyFileSha256Matches": true,
+  "revisions": [
+    { "revision": 2, "status": "approved" },
+    { "revision": 1, "status": "approved" }
+  ],
+  "restoredPathsChecked": [
+    "references/lantern.svg",
+    "assets/bell-passport-v1/model.glb",
+    "assets/bell-passport-v1/source.blend",
+    "assets/bell-passport-v1/frame.png",
+    "assets/bell-passport-v1/roughness.png",
+    "results/final.png",
+    "exports/passport.json"
+  ]
+}
