@@ -1,6 +1,6 @@
 {
-  "runId": "7de001a9-cf33-4616-9fe4-abfe8f3ccc6e",
-  "createdAt": "2026-12-08T01:44:25.556Z",
+  "runId": "a5d2ca87-baa0-4d24-893b-7631159a568f",
+  "createdAt": "2026-12-08T02:15:57.798Z",
   "status": "passed",
   "environment": {
     "platform": "linux",
@@ -10,8 +10,8 @@
     "cpuModel": "INTEL(R) XEON(R) PLATINUM 8573C",
     "cpuCount": 5,
     "totalMemoryBytes": 18882637824,
-    "freeMemoryBytes": 17978847232,
-    "freeDiskBytes": 31296454656,
+    "freeMemoryBytes": 17713303552,
+    "freeDiskBytes": 31295758336,
     "node": "v24.22.3",
     "pnpm": "11.25.0"
   },
@@ -33,15 +33,15 @@
       "POST /api/executions/:id/import",
       "GET /api/executions/:id/assets/:filename"
     ],
-    "styleId": "plan-9-release-ea5b655c-d84f-4aea-b00e-6acaf694519b",
+    "styleId": "plan-9-release-5718056e-e6a3-4eb4-b518-e23eb0c0cbce",
     "filename": "release-smoke.png",
     "sha256": "b87ef870ac9081f2520e1d9f59c0a18353b5be2adede0ebdb3563c1ecef5f3fa"
   },
   "phaseTimesMs": {
-    "cliImportAndAnalysisMs": 797.056846,
-    "webPageMs": 29.346136000000115,
-    "httpApiPathMs": 75.39603800000009
+    "cliImportAndAnalysisMs": 711.12064,
+    "webPageMs": 26.144469999999956,
+    "httpApiPathMs": 77.38278300000002
   },
-  "peakObservedRssBytes": 152166400,
+  "peakObservedRssBytes": 151941120,
   "memoryScope": "сумма RSS acceptance-процесса и наблюдаемого дочернего CLI; Cloud-стенд, не целевой Mac"
 }
