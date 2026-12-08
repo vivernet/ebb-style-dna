@@ -226,29 +226,26 @@ const cleanupCreatedDirectory = async (
   directoryPath: string,
   ownedLock: DataDirectoryLock | undefined,
 ): Promise<void> => {
-  let releaseError: unknown;
-  if (ownedLock) {
-    const lockFiles = dataDirectoryLockArtifacts(directoryPath);
-    try {
+  try {
+    if (ownedLock) {
+      const lockFiles = dataDirectoryLockArtifacts(directoryPath);
       for (const entry of await readdir(directoryPath)) {
         if (!lockFiles.has(entry)) await rm(join(directoryPath, entry), { recursive: true, force: true });
       }
-    } finally {
-      try {
-        await ownedLock.release();
-      } catch (error) {
-        releaseError = error;
-      }
+      // Удаляем собственные lock-артефакты и каталог, пока SQLite-захват ещё удерживается.
+      // После release другой процесс может занять каталог, поэтому дальше его файлы не трогаем.
+      for (const artifact of lockFiles) await rm(join(directoryPath, artifact), { force: true });
     }
-    for (const artifact of lockFiles) await rm(join(directoryPath, artifact), { force: true });
+    try {
+      await rmdir(directoryPath);
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code !== "ENOENT" && code !== "ENOTEMPTY" && code !== "EEXIST") throw error;
+    }
+  } finally {
+    // Ничего не удаляем из каталога после освобождения блокировки.
+    await ownedLock?.release();
   }
-  try {
-    await rmdir(directoryPath);
-  } catch (error) {
-    const code = (error as NodeJS.ErrnoException).code;
-    if (code !== "ENOENT" && code !== "ENOTEMPTY" && code !== "EEXIST") throw error;
-  }
-  if (releaseError) throw releaseError;
 };
 
 /**
