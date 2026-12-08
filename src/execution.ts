@@ -1,11 +1,43 @@
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile, readdir, rm, rmdir, writeFile } from "node:fs/promises";
-import { resolve } from "node:path";
+import { isAbsolute, relative, resolve, sep } from "node:path";
 import { z } from "zod";
 import { EditorStore, type ExecutionAttempt, type ExecutionStatus } from "./editor-store.js";
 import { inspectRaster, validateRaster, type RasterMetrics } from "./image-assets.js";
 import { readReferenceCatalog } from "./reference-catalog.js";
 import { inspectSvg, type SvgMetrics } from "./svg-assets.js";
+
+/**
+ * Привязывает сохранённый путь принятого ассета к текущему каталогу данных.
+ * @param dataDirectory Текущий каталог SQLite и результатов.
+ * @param attemptId ID попытки, которому принадлежит файл.
+ * @param asset Ссылка с именем файла и сохранённым абсолютным путём.
+ * @returns Путь внутри текущего каталога для перенесённого результата.
+ */
+export const resolveExecutionAssetPath = (
+  dataDirectory: string,
+  attemptId: string,
+  asset: ExecutionAssetPathReference,
+): string => {
+  const root = resolve(dataDirectory);
+  const storedPath = asset.path ? resolve(asset.path) : "";
+  if (storedPath) {
+    const pathFromRoot = relative(root, storedPath);
+    if (pathFromRoot !== ".." && !pathFromRoot.startsWith(`..${sep}`) && !isAbsolute(pathFromRoot)) return storedPath;
+  }
+  if (!asset.filename || asset.filename.includes("/") || asset.filename.includes("\\") || asset.filename === "." || asset.filename === "..") {
+    throw new Error("У сохранённого результата недопустимое имя файла");
+  }
+  return resolve(root, "results", attemptId, asset.filename);
+};
+
+/** Ссылка на файл принятого результата, используемая при переносе каталога. */
+interface ExecutionAssetPathReference {
+  /** Имя файла внутри каталога попытки. */
+  filename?: string;
+  /** Сохранённый абсолютный путь до возможного переноса. */
+  path?: string;
+}
 
 /** Источник, который явно разрешено передавать получателю. */
 export const executionInputSchema = z.object({
@@ -177,6 +209,8 @@ export type ExecutionResponse = z.infer<typeof executionResponseSchema>;
 
 /** Сохранённое описание графического файла. */
 interface SavedExecutionAsset {
+  /** Безопасное имя файла, сохранённое вместе с результатом. */
+  filename?: string;
   /** Путь файла внутри каталога результатов. */
   path?: string;
   /** SHA-256 исходных байтов. */
@@ -437,7 +471,7 @@ export const importExecutionResponse = async (
     let filesPresent = true;
     for (const asset of [...(savedResult?.assets ?? []), ...(savedResult?.sourceAssets ?? [])]) {
       try {
-        const savedBytes = await readFile(asset.path ?? "");
+        const savedBytes = await readFile(resolveExecutionAssetPath(dataDirectory, response.attemptId, asset));
         if (sha256(savedBytes) !== asset.sha256) filesPresent = false;
       } catch { filesPresent = false; }
     }
@@ -614,7 +648,7 @@ export const recoverInterruptedExecutions = async (store: EditorStore, dataDirec
 /** Удаляет файлы результатов, которые не вошли в зафиксированный ответ. */
 export async function removeOrphanedExecutionAssets(store: EditorStore, dataDirectory: string): Promise<void> {
   const resultDirectory = resolve(dataDirectory, "results");
-  const referenced = store.listAcceptedExecutionAssetPaths();
+  const referenced = store.listAcceptedExecutionAssetPaths(dataDirectory);
   let attempts: string[];
   try { attempts = await readdir(resultDirectory); }
   catch { return; }

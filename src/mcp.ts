@@ -3,6 +3,7 @@ import { once } from "node:events";
 import { mkdir } from "node:fs/promises";
 import { EditorStore } from "./editor-store.js";
 import { enqueueExecution, importExecutionResponse, recoverInterruptedExecutions } from "./execution.js";
+import { acquireDataDirectoryLock } from "./data-directory-lock.js";
 
 /** MCP-сообщение JSON-RPC, необходимое для stdio-транспорта. */
 interface McpRequest {
@@ -27,8 +28,15 @@ interface McpError {
 /** Публикует очередь plan-4 как набор MCP-инструментов по stdio. */
 export const runMcpServer = async (dataDirectory: string): Promise<void> => {
   await mkdir(dataDirectory, { recursive: true });
-  const store = new EditorStore(dataDirectory);
-  await recoverInterruptedExecutions(store, dataDirectory);
+  const dataLock = await acquireDataDirectoryLock(dataDirectory, "MCP-сервер редактора");
+  let store: EditorStore;
+  try {
+    store = new EditorStore(dataDirectory);
+    await recoverInterruptedExecutions(store, dataDirectory);
+  } catch (error) {
+    await dataLock.release();
+    throw error;
+  }
   const input = createInterface({ input: process.stdin, crlfDelay: Infinity });
   /** Записывает результат вызова JSON-RPC в stdout MCP-клиента. */
   const respond = (id: string | number | undefined, result: unknown, error?: McpError): void => {
@@ -43,6 +51,7 @@ export const runMcpServer = async (dataDirectory: string): Promise<void> => {
     { name: "execution_fail", description: "Сохраняет безопасную ошибку внешнего агента", inputSchema: { type: "object", properties: { attemptId: { type: "string" }, errorMessage: { type: "string" } }, required: ["attemptId", "errorMessage"] } },
     { name: "execution_cancel", description: "Отменяет ожидающую попытку до её отправки", inputSchema: { type: "object", properties: { attemptId: { type: "string" } }, required: ["attemptId"] } },
   ];
+  const pendingOperations = new Set<Promise<void>>();
   /** Разбирает JSON-RPC запросы и вызывает общие операции очереди. */
   const handleLine = async (line: string): Promise<void> => {
       let request: McpRequest;
@@ -87,7 +96,23 @@ export const runMcpServer = async (dataDirectory: string): Promise<void> => {
         }
       } else if (request.id !== undefined) respond(request.id, null, { code: -32601, message: "Метод не поддерживается" });
   };
-  input.on("line", handleLine);
-  await once(input, "close");
-  store.close();
+  input.on("line",
+    /** Запускает RPC-операцию и сохраняет её до завершения MCP-сессии. */
+    (line) => {
+    const operation = handleLine(line);
+    pendingOperations.add(operation);
+    void operation.then(
+      /** Удаляет завершённый вызов MCP из набора активных операций. */
+      () => pendingOperations.delete(operation),
+      /** Не допускает необработанного отказа после завершения протокольного ответа. */
+      () => pendingOperations.delete(operation),
+    );
+  });
+  try {
+    await once(input, "close");
+    await Promise.allSettled(pendingOperations);
+  } finally {
+    store.close();
+    await dataLock.release();
+  }
 };

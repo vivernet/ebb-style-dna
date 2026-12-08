@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { readFile } from "node:fs/promises";
+import { mkdir, readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { describePassport, createHandoff, validatePassport } from "./operations.js";
 import { analyzeReferenceCatalog, createReferenceDraft } from "./reference-analysis.js";
@@ -13,6 +13,8 @@ import { runMcpServer } from "./mcp.js";
 import { createStaticPilot, importStaticExternalReturn, prepareStaticExternalJob, validateStaticVariantManifest, validateStaticVisualAssessment } from "./static-3d-assets.js";
 import { createAnimatedPilot, validateAnimatedVariantManifest } from "./animated-3d-assets.js";
 import { startAnimated3dServer } from "./animated-3d-server.js";
+import { createDataBackup, restoreDataBackup } from "./data-backup.js";
+import { acquireDataDirectoryLock } from "./data-directory-lock.js";
 
 /** Извлекает значения и переключатели из аргументов вложенной команды. */
 const parseOptions = (args: string[]): Map<string, string | true> => {
@@ -36,6 +38,26 @@ const optionText = (options: Map<string, string | true>, key: string): string =>
   const value = options.get(key);
   if (typeof value !== "string" || value.length === 0) throw new Error(`Укажите ${key} и его значение`);
   return value;
+};
+
+/** Выполняет команду очереди под общей блокировкой каталога редактора. */
+const withLockedExecutionStore = async <T>(
+  requestedDirectory: string,
+  action: string,
+  run: (store: EditorStore, dataDirectory: string) => Promise<T>,
+): Promise<T> => {
+  const dataDirectory = resolve(requestedDirectory);
+  await mkdir(dataDirectory, { recursive: true });
+  const lock = await acquireDataDirectoryLock(dataDirectory, `CLI execution ${action}`);
+  let store: EditorStore | undefined;
+  try {
+    store = new EditorStore(dataDirectory);
+    await recoverInterruptedExecutions(store, dataDirectory);
+    return await run(store, dataDirectory);
+  } finally {
+    store?.close();
+    await lock.release();
+  }
 };
 
 /** Выполняет импорт, анализ или сборку черновика референсов. */
@@ -100,6 +122,20 @@ const runReferenceCommand = async (args: string[]): Promise<void> => {
 
 /** Выполняет команду CLI и направляет ошибки в stderr с ненулевым кодом. */
 async function main(args: string[]): Promise<void> {
+  if (args[0] === "backup") {
+    const [action, sourcePath, destinationPath, ...extra] = args.slice(1);
+    if (!action || !sourcePath || !destinationPath || extra.length > 0) {
+      throw new Error("Использование: backup <create|restore> <каталог-источник> <новый-каталог-назначение>");
+    }
+    const manifest = action === "create"
+      ? await createDataBackup(sourcePath, destinationPath)
+      : action === "restore"
+        ? await restoreDataBackup(sourcePath, destinationPath)
+        : undefined;
+    if (!manifest) throw new Error("Действие backup должно быть create или restore");
+    process.stdout.write(`${JSON.stringify(manifest, null, 2)}\n`);
+    return;
+  }
   if (args[0] === "mcp") {
     const options = parseOptions(args.slice(1));
     const dataDirectory = resolve(optionText(options, "--data-dir"));
@@ -115,59 +151,59 @@ async function main(args: string[]): Promise<void> {
     if (action === "export") {
       const [dataDir, attemptId, outputPath] = rest;
       if (!dataDir || !attemptId) throw new Error("Использование: execution export <data-dir> <attempt-id> [output.json]");
-      const store = new EditorStore(resolve(dataDir));
-      await recoverInterruptedExecutions(store, resolve(dataDir));
-      try {
+      await withLockedExecutionStore(dataDir, action,
+        /** Экспортирует манифест попытки в файл или stdout. */
+        async (store) => {
         const attempt = store.getExecutionAttempt(attemptId);
         if (!attempt) throw new Error("Попытка не найдена");
         const content = `${JSON.stringify(attempt.manifest, null, 2)}\n`;
         if (outputPath) await (await import("node:fs/promises")).writeFile(resolve(outputPath), content, "utf8");
         else process.stdout.write(content);
-      } finally { store.close(); }
+        });
       return;
     }
     if (action === "get") {
       const [dataDir, attemptId] = rest;
       if (!dataDir || !attemptId) throw new Error("Использование: execution get <data-dir> <attempt-id>");
-      const store = new EditorStore(resolve(dataDir));
-      await recoverInterruptedExecutions(store, resolve(dataDir));
-      try {
+      await withLockedExecutionStore(dataDir, action,
+        /** Выводит сохранённое состояние попытки. */
+        async (store) => {
         const attempt = store.getExecutionAttempt(attemptId);
         if (!attempt) throw new Error("Попытка не найдена");
         process.stdout.write(`${JSON.stringify(attempt, null, 2)}\n`);
-      } finally { store.close(); }
+        });
       return;
     }
     if (action === "import") {
       const [dataDir, responseFile] = rest;
       if (!dataDir || !responseFile) throw new Error("Использование: execution import <data-dir> <response.json>");
-      const store = new EditorStore(resolve(dataDir));
-      await recoverInterruptedExecutions(store, resolve(dataDir));
-      try {
+      await withLockedExecutionStore(dataDir, action,
+        /** Проверяет и импортирует ответ внешнего исполнителя. */
+        async (store, dataDirectory) => {
         const response = JSON.parse(await readFile(responseFile, "utf8")) as unknown;
-        const attempt = await importExecutionResponse(store, resolve(dataDir), response);
+        const attempt = await importExecutionResponse(store, dataDirectory, response);
         process.stdout.write(`${JSON.stringify(attempt, null, 2)}\n`);
-      } finally { store.close(); }
+        });
       return;
     }
     if (action === "run") {
       const [dataDir, attemptId] = rest;
       if (!dataDir || !attemptId) throw new Error("Использование: execution run <data-dir> <attempt-id>");
-      const store = new EditorStore(resolve(dataDir));
-      await recoverInterruptedExecutions(store, resolve(dataDir));
-      try {
+      await withLockedExecutionStore(dataDir, action,
+        /** Запускает сохранённую попытку через настроенный адаптер. */
+        async (store, dataDirectory) => {
         const attempt = store.getExecutionAttempt(attemptId);
         if (!attempt) throw new Error("Попытка не найдена");
-        process.stdout.write(`${JSON.stringify(await runOpenAiAttempt(store, resolve(dataDir), attempt), null, 2)}\n`);
-      } finally { store.close(); }
+        process.stdout.write(`${JSON.stringify(await runOpenAiAttempt(store, dataDirectory, attempt), null, 2)}\n`);
+        });
       return;
     }
     if (action === "start" || action === "fail") {
       const [dataDir, attemptId, ...messageParts] = rest;
       if (!dataDir || !attemptId) throw new Error(`Использование: execution ${action} <data-dir> <attempt-id>${action === "fail" ? " <сообщение>" : ""}`);
-      const store = new EditorStore(resolve(dataDir));
-      await recoverInterruptedExecutions(store, resolve(dataDir));
-      try {
+      await withLockedExecutionStore(dataDir, action,
+        /** Запускает внешнюю попытку или фиксирует её безопасную ошибку. */
+        async (store) => {
         const attempt = store.getExecutionAttempt(attemptId);
         if (!attempt) throw new Error("Попытка не найдена");
         if (action === "start") {
@@ -176,7 +212,7 @@ async function main(args: string[]): Promise<void> {
           throw new Error("Нельзя завершить попытку с этой ошибкой");
         }
         process.stdout.write(`${JSON.stringify(store.getExecutionAttempt(attemptId), null, 2)}\n`);
-      } finally { store.close(); }
+        });
       return;
     }
     throw new Error("Использование: execution <export|get|import|run|start|fail> ...");

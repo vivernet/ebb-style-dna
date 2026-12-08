@@ -1,0 +1,46 @@
+{
+  "runId": "ebd792b8-59cc-45ba-be88-2fd9e47f7974",
+  "createdAt": "2026-12-08T02:40:36.813Z",
+  "status": "passed",
+  "environment": {
+    "platform": "darwin",
+    "architecture": "arm64",
+    "osRelease": "25.5.0",
+    "cpuModel": "Apple M4 Pro",
+    "cpuCount": 12,
+    "totalMemoryBytes": 25769803776,
+    "freeMemoryBytes": 790921216,
+    "freeDiskBytes": 130362757120,
+    "node": "v24.22.3",
+    "pnpm": "11.25.0"
+  },
+  "references": {
+    "catalogId": "catalog-84ed417f8e84e81ed6b3cad9a9768cd737cad4e77455a2f03ae56574bed92fc3",
+    "count": 3,
+    "analysisStatus": "not-run"
+  },
+  "ui": {
+    "status": "page-loaded"
+  },
+  "httpApi": {
+    "status": "style-created-approved-job-started-result-imported-and-read",
+    "routes": [
+      "POST /api/styles",
+      "POST /api/styles/:styleId/approve",
+      "POST /api/styles/:styleId/jobs",
+      "POST /api/executions/:id/start",
+      "POST /api/executions/:id/import",
+      "GET /api/executions/:id/assets/:filename"
+    ],
+    "styleId": "plan-9-release-c9d27a60-87fd-454e-8db2-9b090613616a",
+    "filename": "release-smoke.png",
+    "sha256": "b87ef870ac9081f2520e1d9f59c0a18353b5be2adede0ebdb3563c1ecef5f3fa"
+  },
+  "phaseTimesMs": {
+    "cliImportAndAnalysisMs": 245.03979100000004,
+    "webPageMs": 8.770708000000013,
+    "httpApiPathMs": 23.60216600000001
+  },
+  "peakObservedRssBytes": 209207296,
+  "memoryScope": "сумма RSS acceptance-процесса и наблюдаемого дочернего CLI; целевой Mac"
+}
