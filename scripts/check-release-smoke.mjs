@@ -1,7 +1,7 @@
 import { spawn, spawnSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { statfsSync } from "node:fs";
-import { cp, mkdtemp, rm } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, rm } from "node:fs/promises";
 import { cpus, freemem, release, tmpdir, totalmem } from "node:os";
 import { join, resolve } from "node:path";
 import { performance } from "node:perf_hooks";
@@ -74,6 +74,10 @@ const main = async () => {
   const projectRoot = process.cwd();
   const outputPath = process.argv[2] ? resolve(projectRoot, process.argv[2]) : undefined;
   const tempRoot = await mkdtemp(join(tmpdir(), "ebb-plan9-release-"));
+  const testGuardHome = join(tempRoot, "guard-home");
+  await mkdir(testGuardHome);
+  process.env.NODE_ENV = "test";
+  process.env.EBB_STYLE_DNA_TEST_GUARD_HOME = testGuardHome;
   const cliPath = resolve(projectRoot, "dist/cli.js");
   const fixtureDirectory = join(tempRoot, "plan-2");
   const dataDirectory = join(tempRoot, "editor-data");

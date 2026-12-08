@@ -385,7 +385,7 @@ describe("резервное копирование локального про�
     try {
       const child = spawn(process.execPath, ["--import", "tsx", "--input-type=module", "-e", childScript], {
         cwd: process.cwd(),
-        env: { ...process.env, HOME: alternateTemp, TMPDIR: alternateTemp, XDG_CACHE_HOME: alternateTemp },
+        env: { ...process.env, NODE_ENV: "test", HOME: alternateTemp, TMPDIR: alternateTemp, XDG_CACHE_HOME: alternateTemp },
         stdio: ["ignore", "pipe", "pipe"],
       });
       let output = "";
@@ -401,14 +401,14 @@ describe("резервное копирование локального про�
     }
   });
 
-  it("размещает межпроцессную блокировку рядом с каталогом данных независимо от окружения", async () => {
+  it("размещает межпроцессную блокировку в кеше системного пользователя", async () => {
     const root = await mkdtemp(join(tmpdir(), "ebb-backup-shared-guard-"));
     temporaryDirectories.push(root);
     const source = join(root, "source");
     await mkdir(source);
     const canonicalPath = await realpath(source);
     const directoryHash = createHash("sha256").update(canonicalPath).digest("hex");
-    expect(dataDirectoryGuardPath(source)).toBe(join(dirname(canonicalPath), ".ebb-style-dna-locks", `${directoryHash}.sqlite`));
+    expect(dataDirectoryGuardPath(source)).toBe(join(process.env.EBB_STYLE_DNA_TEST_GUARD_HOME!, ".cache", "ebb-style-dna", "locks", `${directoryHash}.sqlite`));
   });
 
   it("блокирует backup и ждёт незавершённый вызов MCP при закрытии", async () => {
