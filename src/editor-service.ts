@@ -11,7 +11,7 @@ import { assetStudyPage } from "./asset-study-page.js";
 import { assetStudyRatingSchema, authorizeAndStartAssetStudy, prepareAssetStudy } from "./asset-study.js";
 import { describePassport } from "./operations.js";
 import { stylePassportSchema, type StylePassport } from "./style.js";
-import { createExecutionManifest, enqueueExecution, importExecutionResponse, recoverInterruptedExecutions, sha256, type ExecutionManifest } from "./execution.js";
+import { createExecutionManifest, enqueueExecution, importExecutionResponse, recoverInterruptedExecutions, resolveExecutionAssetPath, sha256, type ExecutionManifest } from "./execution.js";
 import { runOpenAiAttempt, reconcileOpenAiAttempt } from "./openai-adapter.js";
 import { recolorSvgElement, renderSvgGroup, type SvgExpectation } from "./svg-assets.js";
 
@@ -562,7 +562,7 @@ export const startEditorServer = async (options: EditorServerOptions): Promise<E
           (item) => item.filename === filename && item.path,
         );
         if (!asset?.path) { sendJson(response, 404, { error: "Файл результата не найден" }); return; }
-        const sourceBytes = await readFile(asset.path);
+        const sourceBytes = await readFile(resolveExecutionAssetPath(dataDirectory, assetAttemptId, asset));
         let outputBytes = sourceBytes;
         const isSvg = asset.mimeType === "image/svg+xml" || filename.endsWith(".svg");
         const visibleGroup = url.searchParams.get("visibleGroup");
@@ -615,7 +615,7 @@ export const startEditorServer = async (options: EditorServerOptions): Promise<E
           ...(manifest.expected.requiredGroups ? { requiredGroups: manifest.expected.requiredGroups } : {}),
           ...(manifest.expected.defaultVisibleGroup ? { defaultVisibleGroup: manifest.expected.defaultVisibleGroup } : {}),
         };
-        const originalBytes = await readFile(original.path);
+        const originalBytes = await readFile(resolveExecutionAssetPath(dataDirectory, attemptId, original));
         if (sha256(originalBytes) !== original.sha256) throw new Error("Контрольная сумма исходного SVG не совпадает");
         const derivedBytes = recolorSvgElement(originalBytes, expectation, body.elementId, body.attribute, body.color);
         const derivedFilename = `${filename.slice(0, -4)}-edited-${randomBytes(5).toString("hex")}.svg`;
@@ -731,7 +731,7 @@ export const startEditorServer = async (options: EditorServerOptions): Promise<E
             (item) => item.filename === decodeURIComponent(filename) && item.path,
           );
           if (!asset?.path) { sendJson(response, 404, { error: "Результат слота ещё недоступен" }); return; }
-          const bytes = await readFile(asset.path);
+          const bytes = await readFile(resolveExecutionAssetPath(dataDirectory, slot.attemptId, asset));
           response.writeHead(200, { "content-type": asset.mimeType ?? (filename.endsWith(".webp") ? "image/webp" : "image/png"), "cache-control": "no-store" });
           response.end(bytes);
           return;

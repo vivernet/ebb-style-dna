@@ -1,9 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { open, readFile, rm } from "node:fs/promises";
 import { resolve } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 
 /** Имя временного маркера эксклюзивного доступа к каталогу редактора. */
 const DATA_DIRECTORY_LOCK_FILE = ".ebb-style-dna-process.lock";
+
+/** Имя постоянной SQLite-базы для атомарного межпроцессного захвата. */
+const DATA_DIRECTORY_GUARD_FILE = ".ebb-style-dna-process.guard.sqlite";
 
 /** Данные владельца локального маркера блокировки. */
 interface DataDirectoryLockRecord {
@@ -30,6 +34,10 @@ export interface DataDirectoryLock {
  */
 export const dataDirectoryLockPath = (dataDirectory: string): string =>
   resolve(dataDirectory, DATA_DIRECTORY_LOCK_FILE);
+
+/** Возвращает стабильный SQLite-файл, который координирует очистку старых маркеров. */
+export const dataDirectoryGuardPath = (dataDirectory: string): string =>
+  resolve(dataDirectory, DATA_DIRECTORY_GUARD_FILE);
 
 /** Определяет, существует ли процесс с указанным PID в текущей ОС. */
 const isProcessAlive = (pid: number): boolean => {
@@ -61,44 +69,63 @@ export const acquireDataDirectoryLock = async (
     createdAt: new Date().toISOString(),
   };
 
-  for (let attempt = 0; attempt < 3; attempt += 1) {
-    try {
-      const marker = await open(markerPath, "wx", 0o600);
+  const guard = new DatabaseSync(dataDirectoryGuardPath(dataDirectory));
+  try {
+    guard.exec("PRAGMA busy_timeout=0");
+    guard.exec("BEGIN EXCLUSIVE");
+  } catch {
+    guard.close();
+    throw new Error("Каталог данных используется процессом с эксклюзивной блокировкой; дождитесь завершения операции или остановите редактор");
+  }
+
+  try {
+    for (let attempt = 0; attempt < 3; attempt += 1) {
       try {
+        const marker = await open(markerPath, "wx", 0o600);
+        try {
         await marker.writeFile(`${JSON.stringify(record)}\n`, "utf8");
         await marker.sync();
-      } catch (error) {
+        } catch (error) {
+          await marker.close();
+          await rm(markerPath, { force: true });
+          throw error;
+        }
         await marker.close();
+        return {
+          release: /** Снимает созданный этим вызовом маркер и освобождает SQLite-захват. */ async () => {
+            try {
+              const current = JSON.parse(await readFile(markerPath, "utf8")) as Partial<DataDirectoryLockRecord>;
+              if (current.lockId === lockId) await rm(markerPath);
+            } catch (error) {
+              if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+            } finally {
+              try { guard.exec("ROLLBACK"); } catch { /* Закрытие соединения также снимает SQLite-блокировку. */ }
+              guard.close();
+            }
+          },
+        };
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+        let existing: Partial<DataDirectoryLockRecord>;
+        try {
+          existing = JSON.parse(await readFile(markerPath, "utf8")) as Partial<DataDirectoryLockRecord>;
+        } catch {
+          throw new Error("Каталог данных занят или содержит повреждённый маркер процесса; проверьте, остановлен ли редактор");
+        }
+        if (!Number.isInteger(existing.pid) || (existing.pid as number) < 1) {
+          throw new Error("Маркер процесса каталога данных повреждён; проверьте, остановлен ли редактор");
+        }
+        if (isProcessAlive(existing.pid as number)) {
+          throw new Error(`Каталог данных используется процессом ${existing.pid} (${existing.purpose ?? "неизвестная операция"})`);
+        }
+        // Все новые процессы сериализуют эту проверку транзакцией SQLite BEGIN EXCLUSIVE.
         await rm(markerPath, { force: true });
-        throw error;
       }
-      await marker.close();
-      return {
-        release: /** Снимает созданный этим вызовом маркер, не трогая чужую блокировку. */ async () => {
-          try {
-            const current = JSON.parse(await readFile(markerPath, "utf8")) as Partial<DataDirectoryLockRecord>;
-            if (current.lockId === lockId) await rm(markerPath);
-          } catch (error) {
-            if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-          }
-        },
-      };
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-      let existing: Partial<DataDirectoryLockRecord>;
-      try {
-        existing = JSON.parse(await readFile(markerPath, "utf8")) as Partial<DataDirectoryLockRecord>;
-      } catch {
-        throw new Error("Каталог данных занят или содержит повреждённый маркер процесса; проверьте, остановлен ли редактор");
-      }
-      if (!Number.isInteger(existing.pid) || (existing.pid as number) < 1) {
-        throw new Error("Маркер процесса каталога данных повреждён; проверьте, остановлен ли редактор");
-      }
-      if (isProcessAlive(existing.pid as number)) {
-        throw new Error(`Каталог данных используется процессом ${existing.pid} (${existing.purpose ?? "неизвестная операция"})`);
-      }
-      await rm(markerPath, { force: true });
     }
+    throw new Error("Не удалось получить блокировку каталога данных после удаления устаревшего маркера");
+  } catch (error) {
+    try { guard.exec("ROLLBACK"); } catch { /* Закрытие соединения снимает блокировку после ошибки. */ }
+    guard.close();
+    throw error;
   }
-  throw new Error("Не удалось получить блокировку каталога данных после удаления устаревшего маркера");
 };

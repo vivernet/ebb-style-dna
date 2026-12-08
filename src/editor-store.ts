@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { dirname, resolve } from "node:path";
+import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { createHandoff, validatePassport } from "./operations.js";
 import { stylePassportSchema, type StylePassport } from "./style.js";
@@ -255,6 +255,8 @@ interface ExecutionAttemptDetails {
 interface AcceptedExecutionAsset {
   /** Путь файла внутри каталога данных. */
   path?: unknown;
+  /** Имя файла для пересборки ссылки после переноса каталога. */
+  filename?: unknown;
 }
 
 /** Сохранённый результат попытки для поиска принятых файлов. */
@@ -267,6 +269,8 @@ interface AcceptedExecutionResult {
 
 /** Запись JSON результата, выбранная из базы. */
 interface ExecutionResultRow {
+  /** Идентификатор попытки, задающий каталог принятых файлов. */
+  attempt_id: string;
   /** JSON принятых метаданных или null. */
   result_json: string | null;
 }
@@ -1000,15 +1004,28 @@ export class EditorStore {
   }
 
   /** Возвращает пути растровых файлов, на которые ссылаются принятые результаты. */
-  public listAcceptedExecutionAssetPaths(): Set<string> {
-    const rows = this.database.prepare("SELECT result_json FROM execution_attempts WHERE status='succeeded'").all() as unknown as ExecutionResultRow[];
+  public listAcceptedExecutionAssetPaths(dataDirectory?: string): Set<string> {
+    const rows = this.database.prepare("SELECT attempt_id, result_json FROM execution_attempts WHERE status='succeeded'").all() as unknown as ExecutionResultRow[];
     const paths = new Set<string>();
     for (const row of rows) {
       if (!row.result_json) continue;
       try {
         const result = JSON.parse(row.result_json) as AcceptedExecutionResult;
         for (const asset of [...(result.assets ?? []), ...(result.sourceAssets ?? [])]) {
-          if (typeof asset.path === "string") paths.add(asset.path);
+          if (typeof asset.path !== "string") continue;
+          let storedPath = asset.path;
+          if (
+            dataDirectory && typeof asset.filename === "string" && asset.filename.length > 0
+            && !asset.filename.includes("/") && !asset.filename.includes("\\")
+          ) {
+            const currentRoot = resolve(dataDirectory);
+            const resolvedPath = resolve(asset.path);
+            const pathFromRoot = relative(currentRoot, resolvedPath);
+            if (pathFromRoot === ".." || pathFromRoot.startsWith(`..${sep}`) || isAbsolute(pathFromRoot)) {
+              storedPath = resolve(currentRoot, "results", row.attempt_id, asset.filename);
+            }
+          }
+          paths.add(storedPath);
         }
       } catch { /* Повреждённая запись не должна мешать запуску; такая запись сверяется отдельно. */ }
     }

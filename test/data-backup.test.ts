@@ -6,13 +6,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { setTimeout as delay } from "node:timers/promises";
+import sharp from "sharp";
 import sample from "../examples/matte-enamel/passport-and-briefs.json" with { type: "json" };
 import { afterEach, describe, expect, it } from "vitest";
 import { createDataBackup, restoreDataBackup, type DataBackupManifest } from "../src/data-backup.js";
 import { dataDirectoryLockPath } from "../src/data-directory-lock.js";
 import { EditorStore } from "../src/editor-store.js";
 import { startEditorServer } from "../src/editor-service.js";
-import { createExecutionManifest } from "../src/execution.js";
+import { canonicalJson, createExecutionManifest, enqueueExecution, importExecutionResponse, sha256 } from "../src/execution.js";
 import { stylePassportSchema } from "../src/style.js";
 
 /** Временные корни fixture-каталогов, удаляемые после каждого теста. */
@@ -56,6 +57,52 @@ const createProject = async (directory: string): Promise<{ styleId: string }> =>
 /** Пересчитывает контрольную сумму буфера для сформированного fixture-манифеста. */
 const digest = (bytes: Buffer): string => createHash("sha256").update(bytes).digest("hex");
 
+/** Сохраняет настоящий принятый PNG, чтобы проверить перенос SQLite-ссылок на файл. */
+const addAcceptedResult = async (directory: string, styleId: string): Promise<{ attemptId: string; bytes: Buffer }> => {
+  const store = new EditorStore(directory);
+  try {
+    const revision = store.listRevisions(styleId).find((item) => item.status === "approved");
+    if (!revision) throw new Error("Для результата нужна утверждённая редакция");
+    const brief = revision.passport.briefs[0];
+    if (!brief) throw new Error("Для результата нужен бриф");
+    const job = store.createJob(styleId, revision.revision, brief.id);
+    const manifest = createExecutionManifest({
+      jobId: job.id,
+      styleId,
+      revision: revision.revision,
+      passportVersion: revision.version,
+      operation: "generation",
+      briefId: brief.id,
+      prompt: "Синтетический результат для backup/restore",
+      expected: { format: "image/png", width: 8, height: 8, alpha: true },
+    });
+    const attempt = await enqueueExecution(store, manifest, "agent");
+    const pixels = Buffer.alloc(8 * 8 * 4);
+    for (let y = 1; y < 7; y += 1) {
+      for (let x = 1; x < 7; x += 1) {
+        const index = (y * 8 + x) * 4;
+        pixels[index] = 40;
+        pixels[index + 1] = 90;
+        pixels[index + 2] = 140;
+        pixels[index + 3] = 255;
+      }
+    }
+    const bytes = await sharp(pixels, { raw: { width: 8, height: 8, channels: 4 } }).png().toBuffer();
+    await importExecutionResponse(store, directory, {
+      jobId: job.id,
+      attemptId: attempt.attemptId,
+      manifestSha256: sha256(canonicalJson(manifest)),
+      provider: "fixture:plan-9-backup",
+      text: "PNG готов",
+      assets: [{ filename: "accepted.png", dataBase64: bytes.toString("base64"), sha256: sha256(bytes), mimeType: "image/png" }],
+      completedAt: new Date().toISOString(),
+    });
+    return { attemptId: attempt.attemptId, bytes };
+  } finally {
+    store.close();
+  }
+};
+
 /** Удаляет все созданные временные деревья независимо от результата проверки. */
 afterEach(async () => {
   await Promise.all(temporaryDirectories.splice(0).map((directory) => rm(directory, { recursive: true, force: true })));
@@ -94,6 +141,35 @@ describe("резервное копирование локального про�
     }
     expect((await readdir(backup)).sort()).toContain("ebb-style-dna-backup.json");
     expect(manifest.files.some((file) => file.path === ".ebb-style-dna-process.lock")).toBe(false);
+    expect(manifest.files.some((file) => file.path === ".ebb-style-dna-process.guard.sqlite")).toBe(false);
+  });
+
+  it("сохраняет доступность принятого результата после восстановления и запуска редактора", async () => {
+    const root = await mkdtemp(join(tmpdir(), "ebb-backup-accepted-"));
+    temporaryDirectories.push(root);
+    const source = join(root, "source");
+    const backup = join(root, "backup");
+    const restored = join(root, "restored");
+    await mkdir(backup, { recursive: true });
+    const { styleId } = await createProject(source);
+    const { attemptId, bytes } = await addAcceptedResult(source, styleId);
+    await createDataBackup(source, join(backup, "project"));
+    await restoreDataBackup(join(backup, "project"), restored);
+
+    const server = await startEditorServer({ dataDirectory: restored, port: 0 });
+    const origin = `http://127.0.0.1:${server.port}`;
+    try {
+      const html = await (await fetch(origin)).text();
+      const token = html.match(/const token = "([a-f0-9]+)";/u)?.[1];
+      if (!token) throw new Error("Восстановленный редактор не выдал локальный токен");
+      const response = await fetch(`${origin}/api/executions/${attemptId}/assets/accepted.png`, {
+        headers: { origin, "x-ebb-token": token },
+      });
+      expect(response.status).toBe(200);
+      expect(Buffer.from(await response.arrayBuffer())).toEqual(bytes);
+    } finally {
+      await server.close();
+    }
   });
 
   it("отказывает при работающем редакторе и не создаёт backup/restore назначения", async () => {
@@ -189,6 +265,76 @@ describe("резервное копирование локального про�
         if (cliLockAcquired) await writeFile(responseFifo, "{}\n");
         else child.kill();
         await cliClosed;
+      }
+    }
+  });
+
+  it.skipIf(process.platform === "win32")("сериализует два конкурентных захвата после падения владельца", async () => {
+    const root = await mkdtemp(join(tmpdir(), "ebb-backup-stale-lock-race-"));
+    temporaryDirectories.push(root);
+    const source = join(root, "source");
+    const fifoA = join(root, "response-a.fifo");
+    const fifoB = join(root, "response-b.fifo");
+    await createProject(source);
+    await writeFile(dataDirectoryLockPath(source), `${JSON.stringify({
+      lockId: "stale-lock-fixture",
+      pid: 2_147_483_647,
+      purpose: "завершившийся процесс",
+      createdAt: new Date(0).toISOString(),
+    })}\n`);
+    for (const fifo of [fifoA, fifoB]) {
+      const created = spawnSync("mkfifo", [fifo], { encoding: "utf8" });
+      if (created.status !== 0) throw new Error(`Не удалось создать FIFO для конкурентного захвата: ${created.stderr}`);
+    }
+    const command = (fifo: string) => spawn(process.execPath, ["--import", "tsx", "src/cli.ts", "execution", "import", source, fifo], {
+      cwd: process.cwd(),
+      stdio: ["ignore", "ignore", "pipe"],
+    });
+    const first = command(fifoA);
+    const second = command(fifoB);
+    let firstError = "";
+    let secondError = "";
+    first.stderr.setEncoding("utf8").on("data", (text: string) => { firstError += text; });
+    second.stderr.setEncoding("utf8").on("data", (text: string) => { secondError += text; });
+    const firstClosed = once(first, "close") as Promise<[number | null, NodeJS.Signals | null]>;
+    const secondClosed = once(second, "close") as Promise<[number | null, NodeJS.Signals | null]>;
+    let winner: typeof first | typeof second | undefined;
+    let winnerFifo = "";
+    let loser: typeof first | typeof second | undefined;
+    let winnerClosed: typeof firstClosed | typeof secondClosed | undefined;
+
+    try {
+      for (let attempt = 0; attempt < 300; attempt += 1) {
+        try {
+          const marker = JSON.parse(await readFile(dataDirectoryLockPath(source), "utf8")) as { pid?: number };
+          if (marker.pid === first.pid) {
+            winner = first;
+            winnerFifo = fifoA;
+            loser = second;
+            winnerClosed = firstClosed;
+          } else if (marker.pid === second.pid) {
+            winner = second;
+            winnerFifo = fifoB;
+            loser = first;
+            winnerClosed = secondClosed;
+          }
+        } catch { /* Один из процессов ещё не создал новый маркер. */ }
+        if (winner && loser?.exitCode !== null) break;
+        await delay(10);
+      }
+      expect(winner?.pid, JSON.stringify({ firstPid: first.pid, secondPid: second.pid, firstExit: first.exitCode, secondExit: second.exitCode, firstError, secondError })).toBeTruthy();
+      expect(loser?.exitCode).not.toBeNull();
+      expect(`${firstError}${secondError}`).toContain("используется процессом");
+      if (!winner || !winnerClosed) throw new Error("Ни один CLI не удержал блокировку");
+      await writeFile(winnerFifo, "{}\n");
+      const [winnerExitCode] = await winnerClosed;
+      expect(winnerExitCode).not.toBe(0);
+    } finally {
+      for (const [child, fifo, closed] of [[first, fifoA, firstClosed], [second, fifoB, secondClosed]] as const) {
+        if (child.exitCode === null && child.signalCode === null) {
+          try { await writeFile(fifo, "{}\n"); } catch { child.kill(); }
+          await closed;
+        }
       }
     }
   });

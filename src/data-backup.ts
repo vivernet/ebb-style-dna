@@ -4,13 +4,20 @@ import { copyFile, lstat, mkdir, readdir, readFile, realpath, rm, rmdir, stat, w
 import { DatabaseSync } from "node:sqlite";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep, win32 } from "node:path";
 import { z } from "zod";
-import { acquireDataDirectoryLock, dataDirectoryLockPath, type DataDirectoryLock } from "./data-directory-lock.js";
+import { acquireDataDirectoryLock, dataDirectoryGuardPath, dataDirectoryLockPath, type DataDirectoryLock } from "./data-directory-lock.js";
 
 /** Имя манифеста резервной копии и версия поддерживаемого формата. */
 const BACKUP_MANIFEST_FILE = "ebb-style-dna-backup.json";
 
 /** Поддерживаемая версия каталога резервной копии. */
 const BACKUP_FORMAT_VERSION = 1;
+
+/** Возвращает имена служебных lock-файлов и SQLite-журнала, не являющихся данными проекта. */
+const dataDirectoryLockArtifacts = (dataDirectory: string): Set<string> => {
+  const markerName = basename(dataDirectoryLockPath(dataDirectory));
+  const guardName = basename(dataDirectoryGuardPath(dataDirectory));
+  return new Set([markerName, guardName, `${guardName}-journal`, `${guardName}-wal`, `${guardName}-shm`]);
+};
 
 /** Запись о файле в переносимом манифесте резервной копии. */
 export interface DataBackupFile {
@@ -67,6 +74,14 @@ interface SourceFile {
 interface SqliteIntegrityResult {
   /** Статус целостности или описание ошибки SQLite. */
   integrity_check: string;
+}
+
+/** Идентификатор владельца маркера, прочитанного при проверке занятого пути. */
+interface ExistingLockMarker {
+  /** PID процесса, который мог удержать каталог данных. */
+  pid?: unknown;
+  /** Описание операции для сообщения пользователю. */
+  purpose?: unknown;
 }
 
 /** Исходный файл, проверенный по манифесту для восстановления. */
@@ -173,7 +188,7 @@ const resolveManifestFile = (rootPath: string, portablePath: string): string => 
   if (
     portablePath.includes("\\") || portablePath.includes("\0") || isAbsolute(portablePath) || win32.isAbsolute(portablePath)
     || parts.some(/** Отклоняет пустые, навигационные и дисковые сегменты. */ (part) => part.length === 0 || part === "." || part === ".." || part.includes(":"))
-    || portablePath === BACKUP_MANIFEST_FILE || portablePath === ".ebb-style-dna-process.lock"
+    || portablePath === BACKUP_MANIFEST_FILE || dataDirectoryLockArtifacts(".").has(portablePath)
   ) {
     throw new Error(`Небезопасный путь файла в манифесте: ${portablePath}`);
   }
@@ -213,10 +228,10 @@ const cleanupCreatedDirectory = async (
 ): Promise<void> => {
   let releaseError: unknown;
   if (ownedLock) {
-    const lockFile = basename(dataDirectoryLockPath(directoryPath));
+    const lockFiles = dataDirectoryLockArtifacts(directoryPath);
     try {
       for (const entry of await readdir(directoryPath)) {
-        if (entry !== lockFile) await rm(join(directoryPath, entry), { recursive: true, force: true });
+        if (!lockFiles.has(entry)) await rm(join(directoryPath, entry), { recursive: true, force: true });
       }
     } finally {
       try {
@@ -225,6 +240,7 @@ const cleanupCreatedDirectory = async (
         releaseError = error;
       }
     }
+    for (const artifact of lockFiles) await rm(join(directoryPath, artifact), { force: true });
   }
   try {
     await rmdir(directoryPath);
@@ -265,7 +281,7 @@ export const createDataBackup = async (
     destinationCreated = true;
     destinationLock = await acquireDataDirectoryLock(destinationPath, "создание резервной копии");
 
-    const files = await listRegularFiles(sourcePath, new Set([".ebb-style-dna-process.lock"]));
+    const files = await listRegularFiles(sourcePath, dataDirectoryLockArtifacts(sourcePath));
     if (!files.some(/** Требует обязательный файл локальной базы. */ (file) => file.relativePath === "editor.sqlite")) {
       throw new Error("В резервную копию должна входить editor.sqlite");
     }
@@ -324,7 +340,9 @@ export const restoreDataBackup = async (
   if (!parsedManifest.success) throw new Error(`Манифест резервной копии не поддерживается: ${parsedManifest.error.message}`);
   const manifest = parsedManifest.data as DataBackupManifest;
 
-  const sourceFiles = await listRegularFiles(backupPath, new Set([BACKUP_MANIFEST_FILE]));
+  const backupArtifacts = dataDirectoryLockArtifacts(backupPath);
+  backupArtifacts.add(BACKUP_MANIFEST_FILE);
+  const sourceFiles = await listRegularFiles(backupPath, backupArtifacts);
   const manifestPaths = new Set<string>();
   const manifestEntries: BackupSourceFile[] = [];
   for (const entry of manifest.files) {
@@ -353,8 +371,18 @@ export const restoreDataBackup = async (
   try {
     const targetMetadata = await lstat(requestedTargetPath);
     if (targetMetadata.isDirectory() && !targetMetadata.isSymbolicLink()) {
-      const activeProbe = await acquireDataDirectoryLock(requestedTargetPath, "проверка восстановления");
-      await activeProbe.release();
+      try {
+        const marker = JSON.parse(await readFile(dataDirectoryLockPath(requestedTargetPath), "utf8")) as ExistingLockMarker;
+        if (Number.isInteger(marker.pid) && (marker.pid as number) > 0) {
+          let alive = false;
+          try { process.kill(marker.pid as number, 0); alive = true; }
+          catch (error) { alive = (error as NodeJS.ErrnoException).code !== "ESRCH"; }
+          if (alive) throw new Error(`Каталог данных используется процессом ${marker.pid} (${String(marker.purpose ?? "неизвестная операция")})`);
+        }
+      } catch (error) {
+        if (error instanceof Error && error.message.includes("Каталог данных используется процессом")) throw error;
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      }
     }
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
