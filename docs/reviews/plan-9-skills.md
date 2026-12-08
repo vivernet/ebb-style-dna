@@ -17,6 +17,6 @@
 
 - `ebb-run-plan`: выполнены этапы plan review и OpenSpec review, затем реализация и приёмки; незавершённые блокеры передавались дальше без ложного закрытия.
 - `ebb-independent-review`: независимый ревьюер вынес PASS по Stage 1, Stage 2 и Stage 3, включая проверку стабильного per-user guard, независимого от TMPDIR. Дефекты asset portability, stale lock и cleanup исправлены; PID recovery опирается на SQLite guard и покрыт отдельным тестом. Полный Cloud и Mac прогон на коде `6ec932e` — 84/84, строгие спецификации 11/11.
-- `ebb-close-plan`: до Stage 3 PASS архивирование не выполнялось. После PASS OpenSpec-изменение архивировано, строгая проверка прошла, коммиты и PR созданы. Linux/macOS CI run 76 прошёл на коде `6ec932e`; для финального evidence commit ещё нужны зелёные CI и завершённый Codex Code Review, затем merge PR #8 в `develop`.
+- `ebb-close-plan`: до Stage 3 PASS архивирование не выполнялось. После PASS OpenSpec-изменение архивировано, строгая проверка прошла, коммиты и PR созданы. На финальном evidence SHA `e41d609` Linux/macOS CI run 77 и Codex Code Review прошли; PR #8 слит в `develop` merge-коммитом `a381235`.
 
-Жизненный цикл трёх навыков проверен на этом изменении: запуск, независимые ревью, блокирование закрытия до Stage 3 PASS и штатное архивирование/коммит после PASS. Финальная интеграция ждёт зелёные CI и Codex Code Review для актуального финального PR SHA; Windows в CI и выпуск в master исключены по решению владельца.
+Жизненный цикл трёх навыков проверен на этом изменении: запуск, независимые ревью, блокирование закрытия до Stage 3 PASS, архивирование/коммит после PASS, зелёные CI и Codex Code Review для точного финального SHA, затем merge PR #8 в `develop`. Windows в CI и выпуск в master исключены по решению владельца.
