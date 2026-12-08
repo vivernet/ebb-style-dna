@@ -1,6 +1,6 @@
 {
-  "runId": "4ba82d17-8278-4cbb-a3e5-611ca909a019",
-  "createdAt": "2026-12-08T01:20:15.661Z",
+  "runId": "321b726e-1187-4128-b8dd-c1ae772829ec",
+  "createdAt": "2026-12-08T01:47:24.947Z",
   "status": "passed",
   "environment": {
     "platform": "darwin",
@@ -9,8 +9,8 @@
     "cpuModel": "Apple M4 Pro",
     "cpuCount": 12,
     "totalMemoryBytes": 25769803776,
-    "freeMemoryBytes": 773341184,
-    "freeDiskBytes": 141837598720,
+    "freeMemoryBytes": 417316864,
+    "freeDiskBytes": 137846751232,
     "node": "v24.22.3",
     "pnpm": "11.25.0"
   },
@@ -32,15 +32,15 @@
       "POST /api/executions/:id/import",
       "GET /api/executions/:id/assets/:filename"
     ],
-    "styleId": "plan-9-release-06cab3dc-bbc9-48f0-97e9-664ecf9c0fdf",
+    "styleId": "plan-9-release-57c47685-29d5-415b-9a0e-9fcb3441d987",
     "filename": "release-smoke.png",
     "sha256": "b87ef870ac9081f2520e1d9f59c0a18353b5be2adede0ebdb3563c1ecef5f3fa"
   },
   "phaseTimesMs": {
-    "cliImportAndAnalysisMs": 237.200542,
-    "webPageMs": 8.570667000000014,
-    "httpApiPathMs": 19.488207999999986
+    "cliImportAndAnalysisMs": 242.987625,
+    "webPageMs": 9.686959000000002,
+    "httpApiPathMs": 23.722082999999998
   },
-  "peakObservedRssBytes": 208011264,
+  "peakObservedRssBytes": 202391552,
   "memoryScope": "сумма RSS acceptance-процесса и наблюдаемого дочернего CLI; целевой Mac"
 }
