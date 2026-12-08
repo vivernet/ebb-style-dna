@@ -362,6 +362,45 @@ describe("резервное копирование локального про�
     await expect(access(dataDirectoryLockPath(source))).rejects.toMatchObject({ code: "ENOENT" });
   });
 
+  it.skipIf(process.platform === "win32")("использует тот же guard между процессами с разным TMPDIR", async () => {
+    const root = await mkdtemp(join(tmpdir(), "ebb-backup-lock-tmpdir-race-"));
+    temporaryDirectories.push(root);
+    const source = join(root, "source");
+    const alternateTemp = join(root, "other-tmp");
+    await mkdir(source);
+    await mkdir(alternateTemp);
+    const activeLock = await acquireDataDirectoryLock(source, "проверка стабильного пути guard");
+    const childScript = `
+      import { acquireDataDirectoryLock } from "./src/data-directory-lock.ts";
+      try {
+        const lock = await acquireDataDirectoryLock(${JSON.stringify(source)}, "дочерний процесс");
+        await lock.release();
+        process.stdout.write("ACQUIRED");
+        process.exitCode = 2;
+      } catch (error) {
+        process.stdout.write(String(error));
+      }
+    `;
+
+    try {
+      const child = spawn(process.execPath, ["--import", "tsx", "--input-type=module", "-e", childScript], {
+        cwd: process.cwd(),
+        env: { ...process.env, TMPDIR: alternateTemp },
+        stdio: ["ignore", "pipe", "pipe"],
+      });
+      let output = "";
+      child.stdout.setEncoding("utf8").on("data", (text: string) => { output += text; });
+      const childClosed = once(child, "close") as Promise<[number | null, NodeJS.Signals | null]>;
+      const [exitCode] = await childClosed;
+      expect(exitCode, output).toBe(0);
+      expect(output).toContain("эксклюзивной блокировкой");
+      const marker = JSON.parse(await readFile(dataDirectoryLockPath(source), "utf8")) as { pid?: number };
+      expect(marker.pid).toBe(process.pid);
+    } finally {
+      await activeLock.release();
+    }
+  });
+
   it("блокирует backup и ждёт незавершённый вызов MCP при закрытии", async () => {
     const root = await mkdtemp(join(tmpdir(), "ebb-backup-mcp-"));
     temporaryDirectories.push(root);

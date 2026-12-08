@@ -2,14 +2,14 @@ import { createHash, randomUUID } from "node:crypto";
 import { mkdir, open, readFile, rm } from "node:fs/promises";
 import { realpathSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { tmpdir } from "node:os";
+import { userInfo } from "node:os";
 import { DatabaseSync } from "node:sqlite";
 
 /** Имя временного маркера эксклюзивного доступа к каталогу редактора. */
 const DATA_DIRECTORY_LOCK_FILE = ".ebb-style-dna-process.lock";
 
-/** Подкаталог временных файлов пользователя для стабильных межпроцессных guard-баз. */
-const DATA_DIRECTORY_GUARD_DIRECTORY = "ebb-style-dna-locks";
+/** Подкаталог домашнего кеша для стабильных межпроцессных guard-баз. */
+const DATA_DIRECTORY_GUARD_DIRECTORY = join(".cache", "ebb-style-dna", "locks");
 
 /** Данные владельца локального маркера блокировки. */
 interface DataDirectoryLockRecord {
@@ -44,7 +44,7 @@ export const dataDirectoryLockPath = (dataDirectory: string): string =>
 export const dataDirectoryGuardPath = (dataDirectory: string): string => {
   const canonicalPath = realpathSync(dataDirectory);
   const directoryHash = createHash("sha256").update(canonicalPath).digest("hex");
-  return join(tmpdir(), DATA_DIRECTORY_GUARD_DIRECTORY, `${directoryHash}.sqlite`);
+  return join(userInfo().homedir, DATA_DIRECTORY_GUARD_DIRECTORY, `${directoryHash}.sqlite`);
 };
 
 /**
