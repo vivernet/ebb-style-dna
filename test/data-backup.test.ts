@@ -2,7 +2,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { access, cp, mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { once } from "node:events";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { setTimeout as delay } from "node:timers/promises";
@@ -362,7 +362,7 @@ describe("резервное копирование локального про�
     await expect(access(dataDirectoryLockPath(source))).rejects.toMatchObject({ code: "ENOENT" });
   });
 
-  it.skipIf(process.platform === "win32")("использует тот же guard между процессами с разным TMPDIR", async () => {
+  it.skipIf(process.platform === "win32")("использует тот же guard между процессами с разными XDG_CACHE_HOME и TMPDIR", async () => {
     const root = await mkdtemp(join(tmpdir(), "ebb-backup-lock-tmpdir-race-"));
     temporaryDirectories.push(root);
     const source = join(root, "source");
@@ -385,7 +385,7 @@ describe("резервное копирование локального про�
     try {
       const child = spawn(process.execPath, ["--import", "tsx", "--input-type=module", "-e", childScript], {
         cwd: process.cwd(),
-        env: { ...process.env, TMPDIR: alternateTemp },
+        env: { ...process.env, TMPDIR: alternateTemp, XDG_CACHE_HOME: alternateTemp },
         stdio: ["ignore", "pipe", "pipe"],
       });
       let output = "";
@@ -401,8 +401,8 @@ describe("резервное копирование локального про�
     }
   });
 
-  it("размещает межпроцессную блокировку в абсолютном XDG_CACHE_HOME", async () => {
-    const root = await mkdtemp(join(tmpdir(), "ebb-backup-xdg-cache-"));
+  it("размещает межпроцессную блокировку в общем домашнем кеше независимо от XDG_CACHE_HOME", async () => {
+    const root = await mkdtemp(join(tmpdir(), "ebb-backup-shared-cache-"));
     temporaryDirectories.push(root);
     const source = join(root, "source");
     const cacheHome = join(root, "xdg-cache");
@@ -411,7 +411,7 @@ describe("резервное копирование локального про�
     process.env.XDG_CACHE_HOME = cacheHome;
     try {
       const directoryHash = createHash("sha256").update(await realpath(source)).digest("hex");
-      expect(dataDirectoryGuardPath(source)).toBe(join(cacheHome, "ebb-style-dna", "locks", `${directoryHash}.sqlite`));
+      expect(dataDirectoryGuardPath(source)).toBe(join(homedir(), ".cache", "ebb-style-dna", "locks", `${directoryHash}.sqlite`));
     } finally {
       if (previousCacheHome === undefined) delete process.env.XDG_CACHE_HOME;
       else process.env.XDG_CACHE_HOME = previousCacheHome;
