@@ -39,22 +39,12 @@ export const dataDirectoryLockPath = (dataDirectory: string): string =>
 export const dataDirectoryGuardPath = (dataDirectory: string): string =>
   resolve(dataDirectory, DATA_DIRECTORY_GUARD_FILE);
 
-/** Определяет, существует ли процесс с указанным PID в текущей ОС. */
-const isProcessAlive = (pid: number): boolean => {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code !== "ESRCH";
-  }
-};
-
 /**
  * Захватывает каталог данных до закрытия сервера или завершения файловой операции.
  * @param dataDirectory Существующий каталог SQLite и файлов приложения.
  * @param purpose Короткое описание операции для сообщения об активном процессе.
  * @returns Дескриптор, снимающий свой маркер после завершения работы.
- * @throws Если каталог уже используется живым процессом или маркер нельзя разобрать.
+ * @throws Если каталог занят процессом с SQLite-блокировкой или невозможно записать маркер.
  */
 export const acquireDataDirectoryLock = async (
   dataDirectory: string,
@@ -120,19 +110,8 @@ export const acquireDataDirectoryLock = async (
         };
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-        let existing: Partial<DataDirectoryLockRecord>;
-        try {
-          existing = JSON.parse(await readFile(markerPath, "utf8")) as Partial<DataDirectoryLockRecord>;
-        } catch {
-          throw new Error("Каталог данных занят или содержит повреждённый маркер процесса; проверьте, остановлен ли редактор");
-        }
-        if (!Number.isInteger(existing.pid) || (existing.pid as number) < 1) {
-          throw new Error("Маркер процесса каталога данных повреждён; проверьте, остановлен ли редактор");
-        }
-        if (isProcessAlive(existing.pid as number)) {
-          throw new Error(`Каталог данных используется процессом ${existing.pid} (${existing.purpose ?? "неизвестная операция"})`);
-        }
-        // Все новые процессы сериализуют эту проверку транзакцией SQLite BEGIN EXCLUSIVE.
+        // BEGIN EXCLUSIVE уже доказал, что ни один штатный пользователь не держит каталог.
+        // PID в диагностическом маркере может повторно использовать ОС, поэтому он не определяет владение lock.
         await rm(markerPath, { force: true });
       }
     }

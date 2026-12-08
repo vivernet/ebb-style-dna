@@ -10,7 +10,7 @@ import sharp from "sharp";
 import sample from "../examples/matte-enamel/passport-and-briefs.json" with { type: "json" };
 import { afterEach, describe, expect, it } from "vitest";
 import { cleanupCreatedDirectory, createDataBackup, restoreDataBackup, type DataBackupManifest } from "../src/data-backup.js";
-import { dataDirectoryGuardPath, dataDirectoryLockPath } from "../src/data-directory-lock.js";
+import { acquireDataDirectoryLock, dataDirectoryGuardPath, dataDirectoryLockPath } from "../src/data-directory-lock.js";
 import { EditorStore } from "../src/editor-store.js";
 import { startEditorServer } from "../src/editor-service.js";
 import { canonicalJson, createExecutionManifest, enqueueExecution, importExecutionResponse, sha256 } from "../src/execution.js";
@@ -337,6 +337,29 @@ describe("резервное копирование локального про�
         }
       }
     }
+  });
+
+  it("восстанавливает каталог, если PID stale marker уже повторно использован", async () => {
+    const root = await mkdtemp(join(tmpdir(), "ebb-backup-reused-pid-lock-"));
+    temporaryDirectories.push(root);
+    const source = join(root, "source");
+    await mkdir(source);
+    await writeFile(dataDirectoryLockPath(source), `${JSON.stringify({
+      lockId: "stale-lock-with-reused-pid",
+      pid: process.pid,
+      purpose: "процесс с уже повторно использованным PID",
+      createdAt: new Date(0).toISOString(),
+    })}\n`);
+
+    const lock = await acquireDataDirectoryLock(source, "проверка восстановления lock");
+    try {
+      const current = JSON.parse(await readFile(dataDirectoryLockPath(source), "utf8")) as { lockId?: string; pid?: number };
+      expect(current.lockId).not.toBe("stale-lock-with-reused-pid");
+      expect(current.pid).toBe(process.pid);
+    } finally {
+      await lock.release();
+    }
+    await expect(access(dataDirectoryLockPath(source))).rejects.toMatchObject({ code: "ENOENT" });
   });
 
   it("блокирует backup и ждёт незавершённый вызов MCP при закрытии", async () => {
