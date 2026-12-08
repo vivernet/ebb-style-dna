@@ -48,7 +48,7 @@ const rigBoneSchema = z.object({
 /** Браузерные метрики и результаты локальных порогов пилота. */
 export const animatedBrowserReportSchema = z.object({
   /** Версия формы отчёта. */
-  schemaVersion: z.literal("1.0"),
+  schemaVersion: z.literal("1.1"),
   /** Событие, которое запустило обе ветки. */
   event: z.literal("WIN"),
   /** User agent Chromium, фактически запустившего стенд. */
@@ -96,9 +96,16 @@ export const animatedBrowserReportSchema = z.object({
   /** Раздельное количество интервалов каждого изолированного прогона. */
   frameSampleCount: z.object({
     /** Число интервалов GLB прогона. */
-    glb: z.number().int().nonnegative(),
+    glb: z.number().int().min(1500),
     /** Число интервалов пререндера. */
-    prerender: z.number().int().nonnegative(),
+    prerender: z.number().int().min(1500),
+  }).strict(),
+  /** Длительность RAF окон, измеренная серверными монотонными часами. */
+  measurementDurationMs: z.object({
+    /** Длительность изолированного GLB прогона. */
+    glb: z.number().min(30_000).max(31_000),
+    /** Длительность изолированного PNG прогона. */
+    prerender: z.number().min(30_000).max(31_000),
   }).strict(),
   /** Общие байты GLB, кадров и профильных текстур. */
   assetPayloadBytes: z.number().int().nonnegative(),
@@ -137,8 +144,32 @@ export const animatedBrowserReportSchema = z.object({
   recordedAt: z.iso.datetime(),
 }).strict();
 
+/** Клиентские поля отчёта до добавления серверных длительностей. */
+export const animatedBrowserReportInputSchema = animatedBrowserReportSchema.omit({ measurementDurationMs: true });
+
+/** Один способ отображения, измеряемый отдельным handshake. */
+export const animatedMeasurementMethodSchema = z.enum(["glb", "prerender"]);
+
+/** Тело каждого этапа handshake с выбранным методом. */
+export const animatedMeasurementRequestSchema = z.object({
+  /** Текущий изолированный способ отображения. */
+  method: animatedMeasurementMethodSchema,
+}).strict();
+
+/** Тип выбранного метода браузерного измерения. */
+export type AnimatedMeasurementMethod = z.infer<typeof animatedMeasurementMethodSchema>;
+
 /** Тип сохранённого браузерного отчёта Plan-8. */
 export type AnimatedBrowserReport = z.infer<typeof animatedBrowserReportSchema>;
+
+/** Разбирает актуальный browser-report и явно отклоняет историческую форму 1.0. */
+export const parseAnimatedBrowserReport = (reportText: string): AnimatedBrowserReport => {
+  const reportValue = JSON.parse(reportText) as unknown;
+  if (typeof reportValue === "object" && reportValue !== null && "schemaVersion" in reportValue && reportValue.schemaVersion === "1.0") {
+    throw new Error("Browser-report версии 1.0 — историческое свидетельство без серверных длительностей; выполните новый прогон версии 1.1");
+  }
+  return animatedBrowserReportSchema.parse(reportValue);
+};
 
 /** Манифест рига, клипа, кадров и происхождения одной поставки. */
 export const animatedVariantManifestSchema = z.object({
@@ -969,8 +1000,21 @@ const extractGlbRestProfile = (asset: GlbAsset, boneNames: string[]): {
   return { transforms, inverseBindMatrices: readAccessor(asset.document, asset.binary, skin.inverseBindMatrices) };
 };
 
-/** Проверяет complete-манифест Plan-8 и повторно сверяет все входы/выходы. */
-export const validateAnimatedVariantManifest = async (manifestPath: string): Promise<AnimatedVariantManifest> => {
+/** Настройки проверки анимационного манифеста для режима локального повторного замера. */
+interface AnimatedVariantValidationOptions {
+  /** Разрешает открыть пакет с историческим browser-report 1.0 для нового замера; не делает его актуальной приёмкой. */
+  allowHistoricalBrowserReport?: boolean;
+}
+
+/** Проверяет complete-манифест Plan-8 и повторно сверяет все входы/выходы.
+ * @param manifestPath Путь к манифесту анимационной поставки.
+ * @param options Настройки проверки; актуальная приёмка по умолчанию отклоняет исторический report 1.0.
+ * @returns Проверенный манифест пакета.
+ */
+export const validateAnimatedVariantManifest = async (
+  manifestPath: string,
+  options: AnimatedVariantValidationOptions = {},
+): Promise<AnimatedVariantManifest> => {
   const resolvedManifestPath = resolve(manifestPath);
   const root = dirname(resolvedManifestPath);
   const manifest = animatedVariantManifestSchema.parse(JSON.parse(await readFile(resolvedManifestPath, "utf8")) as unknown);
@@ -1067,15 +1111,22 @@ export const validateAnimatedVariantManifest = async (manifestPath: string): Pro
   if (animatedMetrics.materialNames.join("\n") !== manifest.rig.materialNames.join("\n")) throw new Error("Material slots в animated.glb не совпадают с rig manifest");
   if (manifest.browserReport) {
     const reportBytes = await verifyAnimatedArtifact(root, manifest.browserReport);
-    const report = animatedBrowserReportSchema.parse(JSON.parse(reportBytes.toString("utf8")) as unknown);
-    if (report.assetPayloadBytes !== report.methods.glb.payloadBytes + report.methods.prerender.payloadBytes) throw new Error("Сумма payload в browser-report не совпадает с отдельными методами");
-    const expectedBudgets = {
-      glb: { load: report.methods.glb.loadMs <= 2000, frameP95: isAnimatedFrameP95WithinBudget(report.methods.glb.p95FrameMs), payload: report.methods.glb.payloadBytes <= 20 * 1024 * 1024 },
-      prerender: { load: report.methods.prerender.loadMs <= 2000, frameP95: isAnimatedFrameP95WithinBudget(report.methods.prerender.p95FrameMs), payload: report.methods.prerender.payloadBytes <= 20 * 1024 * 1024 },
-      totalPayload: report.assetPayloadBytes <= 20 * 1024 * 1024,
-    };
-    if (JSON.stringify(expectedBudgets) !== JSON.stringify(report.budgets)) throw new Error("Budget статусы browser-report не совпадают с метриками");
-    if (report.frameSampleCount.glb < 1 || report.frameSampleCount.prerender < 1) throw new Error("Browser-report не содержит отдельные RAF выборки для обоих способов");
+    const reportValue = JSON.parse(reportBytes.toString("utf8")) as unknown;
+    const isHistoricalReport = typeof reportValue === "object" && reportValue !== null
+      && "schemaVersion" in reportValue && reportValue.schemaVersion === "1.0";
+    if (!(options.allowHistoricalBrowserReport && isHistoricalReport)) {
+      const report = parseAnimatedBrowserReport(reportBytes.toString("utf8"));
+      if (report.assetPayloadBytes !== report.methods.glb.payloadBytes + report.methods.prerender.payloadBytes) throw new Error("Сумма payload в browser-report не совпадает с отдельными методами");
+      const expectedBudgets = {
+        glb: { load: report.methods.glb.loadMs <= 2000, frameP95: isAnimatedFrameP95WithinBudget(report.methods.glb.p95FrameMs), payload: report.methods.glb.payloadBytes <= 20 * 1024 * 1024 },
+        prerender: { load: report.methods.prerender.loadMs <= 2000, frameP95: isAnimatedFrameP95WithinBudget(report.methods.prerender.p95FrameMs), payload: report.methods.prerender.payloadBytes <= 20 * 1024 * 1024 },
+        totalPayload: report.assetPayloadBytes <= 20 * 1024 * 1024,
+      };
+      if (JSON.stringify(expectedBudgets) !== JSON.stringify(report.budgets)) throw new Error("Budget статусы browser-report не совпадают с метриками");
+      if (report.measurementDurationMs.glb < 30_000 || report.measurementDurationMs.glb > 31_000 || report.measurementDurationMs.prerender < 30_000 || report.measurementDurationMs.prerender > 31_000) {
+        throw new Error("Browser-report содержит измерительные окна вне диапазона 30 000–31 000 мс");
+      }
+    }
   }
   return manifest;
 };

@@ -1,9 +1,9 @@
 import { spawn, spawnSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { access, cp, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
+import { access, cp, mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { once } from "node:events";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 import { setTimeout as delay } from "node:timers/promises";
 import sharp from "sharp";
@@ -362,7 +362,7 @@ describe("резервное копирование локального про�
     await expect(access(dataDirectoryLockPath(source))).rejects.toMatchObject({ code: "ENOENT" });
   });
 
-  it.skipIf(process.platform === "win32")("использует тот же guard между процессами с разным TMPDIR", async () => {
+  it.skipIf(process.platform === "win32")("использует тот же guard между процессами с разными HOME, XDG_CACHE_HOME и TMPDIR", async () => {
     const root = await mkdtemp(join(tmpdir(), "ebb-backup-lock-tmpdir-race-"));
     temporaryDirectories.push(root);
     const source = join(root, "source");
@@ -385,7 +385,7 @@ describe("резервное копирование локального про�
     try {
       const child = spawn(process.execPath, ["--import", "tsx", "--input-type=module", "-e", childScript], {
         cwd: process.cwd(),
-        env: { ...process.env, TMPDIR: alternateTemp },
+        env: { ...process.env, NODE_ENV: "test", HOME: alternateTemp, TMPDIR: alternateTemp, XDG_CACHE_HOME: alternateTemp },
         stdio: ["ignore", "pipe", "pipe"],
       });
       let output = "";
@@ -399,6 +399,16 @@ describe("резервное копирование локального про�
     } finally {
       await activeLock.release();
     }
+  });
+
+  it("размещает межпроцессную блокировку в кеше системного пользователя", async () => {
+    const root = await mkdtemp(join(tmpdir(), "ebb-backup-shared-guard-"));
+    temporaryDirectories.push(root);
+    const source = join(root, "source");
+    await mkdir(source);
+    const canonicalPath = await realpath(source);
+    const directoryHash = createHash("sha256").update(canonicalPath).digest("hex");
+    expect(dataDirectoryGuardPath(source)).toBe(join(process.env.EBB_STYLE_DNA_TEST_GUARD_HOME!, ".cache", "ebb-style-dna", "locks", `${directoryHash}.sqlite`));
   });
 
   it("блокирует backup и ждёт незавершённый вызов MCP при закрытии", async () => {
@@ -503,6 +513,7 @@ describe("резервное копирование локального про�
     await mkdir(directory);
     await writeFile(join(directory, "partial-data.txt"), "partial");
     await writeFile(dataDirectoryLockPath(directory), "old-marker");
+    await mkdir(dirname(dataDirectoryGuardPath(directory)), { recursive: true });
     await writeFile(dataDirectoryGuardPath(directory), "old-guard");
 
     await cleanupCreatedDirectory(directory, {

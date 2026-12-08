@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { spawn } from "node:child_process";
-import { copyFile, mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
+import { copyFile, lstat, mkdir, readFile, readdir, realpath, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import { inspectRaster, validateRaster, type RasterMetrics } from "./image-assets.js";
 import { createHandoff } from "./operations.js";
@@ -259,6 +259,12 @@ export type StaticVisualAssessment = z.infer<typeof staticVisualAssessmentSchema
 
 /** Тип прочитанного манифеста варианта статической модели. */
 export type StaticVariantManifest = z.infer<typeof staticVariantManifestSchema>;
+
+/** Необязательные операции для подготовки пакета внешнего задания. */
+export interface StaticExternalJobOptions {
+  /** Копировщик файлов; используется для проверки безопасной уборки при сбое. */
+  copyFile?: typeof copyFile;
+}
 
 /** Параметры запуска полного Blender-пилота. */
 export interface StaticPilotOptions {
@@ -526,6 +532,23 @@ const resolvePackagePath = (root: string, input: string): string => {
   return resolved;
 };
 
+/** Проверяет, что канонический путь остаётся внутри канонического корня. */
+const isPathInsideRoot = (root: string, candidate: string): boolean => {
+  const segment = relative(root, candidate);
+  return segment === "" || (segment !== ".." && !segment.startsWith(`..${sep}`) && !isAbsolute(segment));
+};
+
+/** Разрешает существующий файл через realpath и запрещает символьные ссылки наружу. */
+const resolveExistingPackagePath = async (root: string, input: string): Promise<string> => {
+  const canonicalRoot = await realpath(root);
+  const candidate = resolvePackagePath(canonicalRoot, input);
+  const canonicalCandidate = await realpath(candidate);
+  if (!isPathInsideRoot(canonicalRoot, canonicalCandidate)) {
+    throw new Error(`Файл разрешается вне корня пакета: ${input}`);
+  }
+  return canonicalCandidate;
+};
+
 /** Проверяет SHA-256 файла по его записи манифеста. */
 const verifyArtifact = async (root: string, artifact: {
   /** Относительный путь файла. */
@@ -533,7 +556,7 @@ const verifyArtifact = async (root: string, artifact: {
   /** SHA-256 ожидаемых байтов. */
   sha256: string;
 }): Promise<Buffer> => {
-  const path = resolvePackagePath(root, artifact.path);
+  const path = await resolveExistingPackagePath(root, artifact.path);
   const bytes = await readFile(path);
   const actual = sha256Bytes(bytes);
   if (actual !== artifact.sha256) throw new Error(`SHA-256 не совпадает для ${artifact.path}: ${actual}`);
@@ -928,8 +951,13 @@ const validateGlbAgainstProfile = async (bytes: Buffer, profile: Model3dProfile)
 
 /** Проверяет целостность манифеста, GLB, текстур и всех кадров набора. */
 export const validateStaticVariantManifest = async (manifestPath: string): Promise<StaticVariantManifest> => {
-  const parsed = staticVariantManifestSchema.parse(await readJson(manifestPath));
   const root = dirname(resolve(manifestPath));
+  const canonicalRoot = await realpath(root);
+  const canonicalManifestPath = await realpath(resolve(manifestPath));
+  if (!isPathInsideRoot(canonicalRoot, canonicalManifestPath)) {
+    throw new Error(`Манифест разрешается вне корня пакета: ${manifestPath}`);
+  }
+  const parsed = staticVariantManifestSchema.parse(await readJson(canonicalManifestPath));
   const styleInput = await verifyArtifact(root, parsed.styleInput);
   if (styleInput.length === 0) throw new Error("Стилевое задание пусто");
   const sourceBytes = await verifyArtifact(root, parsed.artifacts.source);
@@ -1233,10 +1261,18 @@ export const createStaticPilot = async (
 };
 
 /** Создаёт пакет воспроизводимого задания для внешнего рендера без сетевого вызова. */
-export const prepareStaticExternalJob = async (manifestPath: string, outputPath: string): Promise<string> => {
+export const prepareStaticExternalJob = async (manifestPath: string, outputPath: string, options: StaticExternalJobOptions = {}): Promise<string> => {
   const manifest = await validateStaticVariantManifest(manifestPath);
   const sourceRoot = dirname(resolve(manifestPath));
   const targetRoot = resolve(outputPath);
+  let targetRootExisted = false;
+  try {
+    const targetInfo = await lstat(targetRoot);
+    if (!targetInfo.isDirectory() || targetInfo.isSymbolicLink()) throw new Error(`Каталог внешнего пакета не должен быть ссылкой или файлом: ${targetRoot}`);
+    targetRootExisted = true;
+  } catch (error) {
+    if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) throw error;
+  }
   await mkdir(targetRoot, { recursive: true });
   if ((await readdir(targetRoot)).length > 0) {
     throw new Error(`Каталог внешнего пакета уже содержит данные; используйте новый каталог: ${targetRoot}`);
@@ -1256,43 +1292,65 @@ export const prepareStaticExternalJob = async (manifestPath: string, outputPath:
   };
   const requestManifestBytes = Buffer.from(`${JSON.stringify(packageManifest, null, 2)}\n`, "utf8");
   const requestSha = sha256Bytes(requestManifestBytes);
-  await Promise.all([
-    packageManifest.artifacts.source.path,
-    packageManifest.artifacts.glb.path,
-    packageManifest.artifacts.frame.path,
-    packageManifest.artifacts.texture.path,
-    packageManifest.styleInput.path,
-  ].map(
-    /** Создаёт родительский каталог запроса перед копированием артефакта. */
-    (path) => mkdir(dirname(resolvePackagePath(targetRoot, path)), { recursive: true }),
-  ));
-  await Promise.all([
-    copyFile(resolvePackagePath(sourceRoot, manifest.artifacts.source.path), resolvePackagePath(targetRoot, packageManifest.artifacts.source.path)),
-    copyFile(resolvePackagePath(sourceRoot, manifest.artifacts.glb.path), resolvePackagePath(targetRoot, packageManifest.artifacts.glb.path)),
-    copyFile(resolvePackagePath(sourceRoot, manifest.artifacts.frame.path), resolvePackagePath(targetRoot, packageManifest.artifacts.frame.path)),
-    copyFile(resolvePackagePath(sourceRoot, manifest.artifacts.texture.path), resolvePackagePath(targetRoot, packageManifest.artifacts.texture.path)),
-    copyFile(resolvePackagePath(sourceRoot, manifest.styleInput.path), resolvePackagePath(targetRoot, packageManifest.styleInput.path)),
-    writeFile(resolve(targetRoot, "request-manifest.json"), requestManifestBytes),
+  const sourceArtifacts = await Promise.all([
+    resolveExistingPackagePath(sourceRoot, manifest.artifacts.source.path),
+    resolveExistingPackagePath(sourceRoot, manifest.artifacts.glb.path),
+    resolveExistingPackagePath(sourceRoot, manifest.artifacts.frame.path),
+    resolveExistingPackagePath(sourceRoot, manifest.artifacts.texture.path),
+    resolveExistingPackagePath(sourceRoot, manifest.styleInput.path),
   ]);
-  await validateStaticVariantManifest(resolve(targetRoot, "request-manifest.json"));
-  const job = {
-    schemaVersion: "1.0",
-    planId: manifest.planId,
-    variantId: manifest.variantId,
-    requestSha256: requestSha,
-    styleId: packageManifest.styleId,
-    revision: packageManifest.revision,
-    briefId: packageManifest.briefId,
-    styleInput: packageManifest.styleInput,
-    sourceScene: packageManifest.artifacts.source,
-    modelProfile: packageManifest.modelProfile,
-    frameProfile: packageManifest.frameProfile,
-    expectedReturn: ["glb", "frame"],
-    externalRenderingPerformed: false,
-  };
-  const jobPath = resolve(targetRoot, "external-job.json");
-  await writeFile(jobPath, `${JSON.stringify(job, null, 2)}\n`, "utf8");
-  return jobPath;
+  const copyArtifact = options.copyFile ?? copyFile;
+  try {
+    const directoryResults = await Promise.allSettled([
+      packageManifest.artifacts.source.path,
+      packageManifest.artifacts.glb.path,
+      packageManifest.artifacts.frame.path,
+      packageManifest.artifacts.texture.path,
+      packageManifest.styleInput.path,
+    ].map(
+      /** Создаёт родительский каталог запроса перед копированием артефакта. */
+      (path) => mkdir(dirname(resolvePackagePath(targetRoot, path)), { recursive: true }),
+    ));
+    const directoryFailure = directoryResults.find(/** Находит первую ошибку подготовки каталогов. */ (result) => result.status === "rejected");
+    if (directoryFailure?.status === "rejected") throw directoryFailure.reason;
+    const copyResults = await Promise.allSettled([
+      copyArtifact(sourceArtifacts[0]!, resolvePackagePath(targetRoot, packageManifest.artifacts.source.path)),
+      copyArtifact(sourceArtifacts[1]!, resolvePackagePath(targetRoot, packageManifest.artifacts.glb.path)),
+      copyArtifact(sourceArtifacts[2]!, resolvePackagePath(targetRoot, packageManifest.artifacts.frame.path)),
+      copyArtifact(sourceArtifacts[3]!, resolvePackagePath(targetRoot, packageManifest.artifacts.texture.path)),
+      copyArtifact(sourceArtifacts[4]!, resolvePackagePath(targetRoot, packageManifest.styleInput.path)),
+      writeFile(resolve(targetRoot, "request-manifest.json"), requestManifestBytes),
+    ]);
+    const copyFailure = copyResults.find(/** Находит первую ошибку копирования или записи манифеста. */ (result) => result.status === "rejected");
+    if (copyFailure?.status === "rejected") throw copyFailure.reason;
+    await validateStaticVariantManifest(resolve(targetRoot, "request-manifest.json"));
+    const job = {
+      schemaVersion: "1.0",
+      planId: manifest.planId,
+      variantId: manifest.variantId,
+      requestSha256: requestSha,
+      styleId: packageManifest.styleId,
+      revision: packageManifest.revision,
+      briefId: packageManifest.briefId,
+      styleInput: packageManifest.styleInput,
+      sourceScene: packageManifest.artifacts.source,
+      modelProfile: packageManifest.modelProfile,
+      frameProfile: packageManifest.frameProfile,
+      expectedReturn: ["glb", "frame"],
+      externalRenderingPerformed: false,
+    };
+    const jobPath = resolve(targetRoot, "external-job.json");
+    await writeFile(jobPath, `${JSON.stringify(job, null, 2)}\n`, "utf8");
+    return jobPath;
+  } catch (error) {
+    await rm(resolve(targetRoot, "request"), { recursive: true, force: true });
+    await Promise.all([
+      rm(resolve(targetRoot, "request-manifest.json"), { force: true }),
+      rm(resolve(targetRoot, "external-job.json"), { force: true }),
+    ]);
+    if (!targetRootExisted) await rm(targetRoot, { recursive: true, force: true });
+    throw error;
+  }
 };
 
 /** Проверяет и сохраняет возврат как отдельную версию, не меняя локальный принятый вариант. */

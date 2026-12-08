@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { inspectAnimatedGlb } from "../src/animated-3d-assets.js";
+import { inspectAnimatedGlb, parseAnimatedBrowserReport } from "../src/animated-3d-assets.js";
 
 const boneNames = ["root", "spine", "neck", "head", "upper_arm.L", "upper_arm.R", "forearm.R", "hand.R"];
 
@@ -60,6 +60,14 @@ const createSkinnedGlb = (options: {
 };
 
 describe("animated GLB validation", () => {
+  /** Отклоняет исторический report 1.0 как текущую приёмку и не изменяет его байты. */
+  it("сохраняет report 1.0 историческим свидетельством без нового PASS", () => {
+    const historicalBytes = Buffer.from('{"schemaVersion":"1.0","event":"WIN"}\n', "utf8");
+    const originalText = historicalBytes.toString("utf8");
+    expect(() => parseAnimatedBrowserReport(historicalBytes.toString("utf8"))).toThrow("историческое свидетельство");
+    expect(historicalBytes.toString("utf8")).toBe(originalText);
+  });
+
   it("rejects mesh nodes that are not attached to the validated skin", async () => {
     await expect(inspectAnimatedGlb(createSkinnedGlb({ meshSkin: 0 }), false)).resolves.toMatchObject({ weightedPrimitives: 1 });
     await expect(inspectAnimatedGlb(createSkinnedGlb(), false)).rejects.toThrow("Mesh node для mesh 0 не ссылается на проверяемый skin 0");

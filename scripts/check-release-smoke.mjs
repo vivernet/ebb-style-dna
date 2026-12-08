@@ -1,7 +1,7 @@
 import { spawn, spawnSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { statfsSync } from "node:fs";
-import { cp, mkdtemp, readFile, rm } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, rm } from "node:fs/promises";
 import { cpus, freemem, release, tmpdir, totalmem } from "node:os";
 import { join, resolve } from "node:path";
 import { performance } from "node:perf_hooks";
@@ -12,34 +12,23 @@ import { startEditorServer } from "../dist/editor-service.js";
 /** Максимальное RSS acceptance-процесса и наблюдаемого дочернего CLI. */
 const peakRss = { value: process.memoryUsage().rss };
 
+const isSupportedPlatform = process.platform === "darwin" || (process.platform === "linux" && process.arch === "x64");
+if (!isSupportedPlatform) throw new Error("Проверка поставки поддерживает macOS и Linux x64");
+const platformName = process.platform === "darwin" ? "macOS" : "Linux";
+const environmentLabel = process.env.CI === "true" ? `${platformName} CI runner` : `локальная машина ${platformName}`;
+
 /** Таймер выборочного наблюдения за главным процессом. */
 let sampler;
 
 /** Измеряет RSS дочернего CLI-процесса для общего пика процесса и приложения. */
 const readProcessRss = async (pid) => {
-  if (process.platform === "linux") {
-    const status = await readFile(`/proc/${pid}/status`, "utf8").catch(() => "");
-    const match = status.match(/^VmRSS:\s+(\d+)\s+kB$/mu);
-    return match ? Number(match[1]) * 1024 : 0;
-  }
-  if (process.platform === "darwin") {
-    const result = spawnSync("ps", ["-o", "rss=", "-p", String(pid)], { encoding: "utf8" });
-    return result.status === 0 ? Number(result.stdout.trim()) * 1024 || 0 : 0;
-  }
-  if (process.platform === "win32") {
-    const result = spawnSync("powershell.exe", ["-NoProfile", "-Command", `(Get-Process -Id ${pid}).WorkingSet64`], { encoding: "utf8" });
-    return result.status === 0 ? Number(result.stdout.trim()) || 0 : 0;
-  }
-  return 0;
+  const result = spawnSync("ps", ["-o", "rss=", "-p", String(pid)], { encoding: "utf8" });
+  return result.status === 0 ? Number(result.stdout.trim()) * 1024 || 0 : 0;
 };
 
-/** Возвращает версию закреплённого pnpm, поддерживая PowerShell Windows. */
+/** Возвращает версию закреплённого pnpm на поддерживаемой платформе. */
 const getPnpmVersion = () => {
-  const isWindows = process.platform === "win32";
-  const result = spawnSync(isWindows ? "pnpm.cmd" : "pnpm", ["--version"], {
-    encoding: "utf8",
-    ...(isWindows ? { shell: true } : {}),
-  });
+  const result = spawnSync("pnpm", ["--version"], { encoding: "utf8" });
   if (result.status !== 0) throw new Error("Не удалось определить установленную версию pnpm");
   return result.stdout.trim();
 };
@@ -85,6 +74,10 @@ const main = async () => {
   const projectRoot = process.cwd();
   const outputPath = process.argv[2] ? resolve(projectRoot, process.argv[2]) : undefined;
   const tempRoot = await mkdtemp(join(tmpdir(), "ebb-plan9-release-"));
+  const testGuardHome = join(tempRoot, "guard-home");
+  await mkdir(testGuardHome);
+  process.env.NODE_ENV = "test";
+  process.env.EBB_STYLE_DNA_TEST_GUARD_HOME = testGuardHome;
   const cliPath = resolve(projectRoot, "dist/cli.js");
   const fixtureDirectory = join(tempRoot, "plan-2");
   const dataDirectory = join(tempRoot, "editor-data");
@@ -176,7 +169,7 @@ const main = async () => {
         platform: process.platform,
         architecture: process.arch,
         osRelease: release(),
-        osName: (await readFile("/etc/os-release", "utf8").catch(() => "")).match(/^PRETTY_NAME="?([^"\n]+)"?$/mu)?.[1],
+        osName: platformName,
         cpuModel: cpus()[0]?.model,
         cpuCount: cpus().length,
         totalMemoryBytes: totalmem(),
@@ -196,7 +189,7 @@ const main = async () => {
       },
       phaseTimesMs: phaseTimes,
       peakObservedRssBytes: peakRss.value,
-      memoryScope: `сумма RSS acceptance-процесса и наблюдаемого дочернего CLI; ${process.platform === "darwin" ? "целевой Mac" : "Cloud-стенд, не целевой Mac"}`,
+      memoryScope: `сумма RSS acceptance-процесса и наблюдаемого дочернего CLI; ${environmentLabel} ${process.arch}`,
     };
     if (outputPath) await (await import("node:fs/promises")).writeFile(outputPath, `${JSON.stringify(report, null, 2)}\n`);
     process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);

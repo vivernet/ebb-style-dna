@@ -8,7 +8,7 @@ import { DatabaseSync } from "node:sqlite";
 /** Имя временного маркера эксклюзивного доступа к каталогу редактора. */
 const DATA_DIRECTORY_LOCK_FILE = ".ebb-style-dna-process.lock";
 
-/** Подкаталог домашнего кеша для стабильных межпроцессных guard-баз. */
+/** Подкаталог системного кеша для стабильных межпроцессных guard-баз. */
 const DATA_DIRECTORY_GUARD_DIRECTORY = join(".cache", "ebb-style-dna", "locks");
 
 /** Данные владельца локального маркера блокировки. */
@@ -38,13 +38,16 @@ export const dataDirectoryLockPath = (dataDirectory: string): string =>
   resolve(dataDirectory, DATA_DIRECTORY_LOCK_FILE);
 
 /** Возвращает внешний постоянный SQLite-файл, не затрагиваемый очисткой каталога данных.
+ * Использует home из системной записи пользователя, а не изменяемые переменные среды.
  * @param dataDirectory Существующий каталог приложения.
  * @returns Путь guard-файла по хэшу канонического пути каталога.
  */
 export const dataDirectoryGuardPath = (dataDirectory: string): string => {
   const canonicalPath = realpathSync(dataDirectory);
   const directoryHash = createHash("sha256").update(canonicalPath).digest("hex");
-  return join(userInfo().homedir, DATA_DIRECTORY_GUARD_DIRECTORY, `${directoryHash}.sqlite`);
+  const testGuardHome = process.env.NODE_ENV === "test" ? process.env.EBB_STYLE_DNA_TEST_GUARD_HOME : undefined;
+  const stableHome = testGuardHome && testGuardHome.startsWith("/") ? testGuardHome : userInfo().homedir;
+  return join(stableHome, DATA_DIRECTORY_GUARD_DIRECTORY, `${directoryHash}.sqlite`);
 };
 
 /**

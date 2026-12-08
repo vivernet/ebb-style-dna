@@ -19,10 +19,6 @@ url = "https://nodejs.org/dist/v24.22.3/node-v24.22.3-darwin-arm64.tar.gz"
 checksum = "sha256:977614af0504c81045e7fd85596dbca0e5f951b96681516dadafedcca8c447f7"
 url = "https://nodejs.org/dist/v24.22.3/node-v24.22.3-darwin-x64.tar.gz"
 
-[tools.node."platforms.windows-x64"]
-checksum = "sha256:e612af99f626ab415ea225af6bce5c971feb448cb5cae250bb1c3fa50c5f7d9f"
-url = "https://nodejs.org/dist/v24.22.3/node-v24.22.3-win-x64.zip"
-
 [[tools."npm:pnpm"]]
 version = "11.25.0"
 aube = { path = ".mise/locks/npm-pnpm/11.25.0", digest = "sha256:ee0759875a62bf5350cd801ef92720a98af13419514a9baf8306c1592f795c14" }
