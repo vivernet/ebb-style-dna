@@ -82,7 +82,8 @@ export const acquireDataDirectoryLock = async (
         if (attempt === 4) throw error;
         // При первом одновременном открытии SQLite-файла файловая и транзакционная блокировки
         // могут кратко пересечься до того, как один из процессов установит постоянный lock.
-        await new Promise((resolve) => setTimeout(resolve, (attempt + 1) * 10));
+        await new Promise(/** Повторяет попытку после краткого освобождения файловой блокировки. */
+          (resolve) => setTimeout(resolve, (attempt + 1) * 10));
       }
     }
     if (!acquired) throw new Error("Не удалось получить SQLite-блокировку каталога данных");
