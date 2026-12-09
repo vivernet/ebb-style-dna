@@ -2,6 +2,7 @@ import { randomBytes, timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { link, readFile, realpath, stat, unlink, writeFile } from "node:fs/promises";
 import { extname, isAbsolute, relative, resolve, sep } from "node:path";
+import { fileURLToPath } from "node:url";
 import { arch, cpus, platform, release } from "node:os";
 import { performance } from "node:perf_hooks";
 import { ANIMATED_FRAME_P95_ACCEPTANCE_MS, ANIMATED_FRAME_P95_FLOAT_EPSILON_MS, ANIMATED_FRAME_P95_TARGET_MS, ANIMATED_FRAME_P95_TOLERANCE_MS, animatedBrowserReportInputSchema, animatedMeasurementRequestSchema, animatedSha256, isAnimatedFrameP95WithinBudget, validateAnimatedVariantManifest, type AnimatedBrowserReport, type AnimatedMeasurementMethod } from "./animated-3d-assets.js";
@@ -180,7 +181,10 @@ export const startAnimated3dServer = async (options: AnimatedServerOptions): Pro
   const reportToken = randomBytes(32).toString("base64url");
   const monotonicNow = options.clock ?? readMonotonicTime;
   const page = renderHarnessPage(reportToken);
-  const threeRoot = resolve(options.threeRoot ?? resolve(process.cwd(), "node_modules/three"));
+  /** Three.js в checkout либо рядом с CLI внутри автономного runtime bundle. */
+  const moduleThreeRoot = fileURLToPath(new URL("../node_modules/three", import.meta.url));
+  /** Путь Three.js можно подменить тестовой копией; по умолчанию он не зависит от cwd. */
+  const threeRoot = resolve(options.threeRoot ?? moduleThreeRoot);
   const loaderPath = await safeFile(threeRoot, "examples/jsm/loaders/GLTFLoader.js");
   const threeModulePath = await safeFile(threeRoot, "build/three.module.js");
   const helperPath = await safeFile(threeRoot, "examples/jsm/utils/BufferGeometryUtils.js");
