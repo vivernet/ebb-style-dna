@@ -33,7 +33,7 @@
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | 1 | Основная сессия | `/root/review_plan13` | `develop` `df93752d73402b5851e5515702ff70d922196c5e` | README `d39850c67a2daf0f541fd929ab3b8932fdd2fb52aaa3bafe295a5a874a9a9d65`; release-readiness `69fff0c46f06610abcae2eed04400670146587ef650055147e6a7c7f55cf61de`; plan `77102a41d6370a9bc96b2ea2e46adabe0b9c79fe9a56f4c9a9c91aef29cb08a5`; proposal `8b9202b1d304030a7761d09143dd71e354f313afc4c4298787a864d9b9668abe`; design `2768f904527871b442910499d3074d12dad831ef3c131334b2b4ebfb80979942`; tasks `af02f5c544becdadef8405d650ca2efcccd747681f7ac5e1569163aab9021b8e`; delta `1dfa2a5e269ecdf60942f334c712fc2562c3c3846911b706474f9b2d38ba41e2` | README, актуальная release-readiness сводка, план и OpenSpec; выполнение требований Plan-13 | `pnpm verify`: Linux x64, 101/101, smoke PASS, strict base specs 11/11; README CLI examples PASS; link/whitespace/diff checks PASS | CHANGES_REQUIRED | Устранить устаревший статус ожидания Stage 2 в журнале; добавить вердикт Stage 3 после повторной проверки. Содержательных дефектов README/сводки не найдено. |
 
-Повторная проверка Stage 3 ожидает исправления журналирования вердикта.
+Повторный Stage 3 review после устранения замечания по журналу завершился PASS; результат описан в таблице попытки 2.
 
 | 2 | Основная сессия | `/root/review_plan13` | `develop` `df93752d73402b5851e5515702ff70d922196c5e` | продуктовый снимок: README `d39850c67a2daf0f541fd929ab3b8932fdd2fb52aaa3bafe295a5a874a9a9d65`; release-readiness `69fff0c46f06610abcae2eed04400670146587ef650055147e6a7c7f55cf61de`; plan `77102a41d6370a9bc96b2ea2e46adabe0b9c79fe9a56f4c9a9c91aef29cb08a5`; proposal `8b9202b1d304030a7761d09143dd71e354f313afc4c4298787a864d9b9668abe`; design `2768f904527871b442910499d3074d12dad831ef3c131334b2b4ebfb80979942`; tasks `af02f5c544becdadef8405d650ca2efcccd747681f7ac5e1569163aab9021b8e`; delta `1dfa2a5e269ecdf60942f334c712fc2562c3c3846911b706474f9b2d38ba41e2` | Повтор Stage 3 после синхронизации статуса Stage 2 и записи CHANGES_REQUIRED первой попытки | Содержимое README/release-readiness, ссылки и платформы сверены; `pnpm verify` 101/101, smoke PASS, strict specs 11/11, примеры CLI PASS | PASS | Замечание по журналу закрыто. Остальные части снимка совпали; новых замечаний нет. |
 
@@ -49,6 +49,13 @@
 
 | Снимок | Ревьюер | Вердикт | Замечание | Исправление |
 | --- | --- | --- | --- | --- |
-| `5bfb8294be0e5f56ee34c955a1cdb86f705d5a23` | Codex Code Review | CHANGES_REQUIRED (P2) | После `mise exec -- pnpm build` последующий прямой `node` не наследует mise PATH; на чистом Mac/Linux редактор мог не найти Node.js или использовать чужую версию. | Команды запуска `serve` и CLI-примеры в README переключены на `mise exec -- node ...`. Повторный Codex Review ожидает отправки нового SHA. |
+| `5bfb8294be0e5f56ee34c955a1cdb86f705d5a23` | Codex Code Review | CHANGES_REQUIRED (P2) | После `mise exec -- pnpm build` последующий прямой `node` не наследует mise PATH; на чистом Mac/Linux редактор мог не найти Node.js или использовать чужую версию. | Команды `serve` и CLI-примеры переключены на `mise exec -- node ...`; независимый Stage 3 повторно подтвердил корректность. |
 
-Текущий контейнер не содержит исполняемого `mise`; версии `node`/`pnpm` — 24.22.3/11.25.0. Синтаксис команд сверяется с проектной инструкцией и CI; независимый Mac/Ubuntu CI PR проверит исправленный README.
+Текущий контейнер не содержит исполняемого `mise`; поэтому сами `mise exec` команды локально не запускались. Синтаксис был сверен с проектной инструкцией, исправленный PR SHA прошёл macOS и Ubuntu CI. Codex Review на исправленном SHA завершился без замечаний; PR #11 слит в `develop`.
+
+
+## Итог Codex Review PR #11
+
+| Проверенный SHA | Статус | Результат | CI и интеграция |
+| --- | --- | --- | --- |
+| `6ab8d69a6be193ea3ac674697fefc8dccb7561c5` | PASS | Codex Review завершено; `has_any_findings=false`, `has_unresolved_findings=false` | macOS и Ubuntu CI пройдены в runs `48207574130` и `48207584778`; PR #11 слит squash в `develop`, merge SHA `f205638b52ef02d05085b25b41e1dfb9a2ec8cd3`. |
