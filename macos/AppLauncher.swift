@@ -152,8 +152,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         let node = resources.appendingPathComponent("node")
         let cli = resources.appendingPathComponent("runtime/dist/cli.js")
-        let dataDirectory = FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent("Library/Application Support/Ebb Style DNA", isDirectory: true)
+        /** Каталог данных; self-test получает отдельный временный путь из окружения сборки. */
+        let dataDirectory: URL
+        if isSelfTest, let isolatedPath = ProcessInfo.processInfo.environment["EBB_STYLE_DNA_SELF_TEST_DATA_DIR"] {
+            dataDirectory = URL(fileURLWithPath: isolatedPath, isDirectory: true)
+        } else {
+            dataDirectory = FileManager.default.homeDirectoryForCurrentUser
+                .appendingPathComponent("Library/Application Support/Ebb Style DNA", isDirectory: true)
+        }
         do { try FileManager.default.createDirectory(at: dataDirectory, withIntermediateDirectories: true) }
         catch { showFailure("Не удалось создать каталог данных") ; return }
         let output = Pipe()

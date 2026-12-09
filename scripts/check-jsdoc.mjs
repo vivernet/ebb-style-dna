@@ -83,19 +83,21 @@ async function main() {
       }
     }
   }
-  /** Скрипт упаковки, где проверяются также локальные объявления. */
-  const packageScriptPath = "scripts/package-macos.mjs";
-  /** Исходник упаковщика, проходящий тот же языковой JSDoc-контроль. */
-  const packageScript = await readFile(packageScriptPath, "utf8");
-  errors.push(...hasRussianJSDoc(packageScript, true).map(
-    /** Добавляет путь скрипта к сообщению о недокументированном объявлении. */
-    (error) => `${packageScriptPath}: ${error}`,
-  ));
+  /** Скрипты сборки/проверки, требующие русскоязычной документации всех локальных объявлений. */
+  const scriptsWithLocalJSDoc = ["scripts/package-macos.mjs", "scripts/check-runtime-licenses.mjs"];
+  for (const scriptPath of scriptsWithLocalJSDoc) {
+    /** Исходник скрипта, проходящий тот же языковой JSDoc-контроль, что TypeScript. */
+    const scriptSource = await readFile(scriptPath, "utf8");
+    errors.push(...hasRussianJSDoc(scriptSource, true).map(
+      /** Добавляет путь скрипта к сообщению о недокументированном объявлении. */
+      (error) => `${scriptPath}: ${error}`,
+    ));
+  }
   if (errors.length) {
     process.stderr.write(`${errors.join("\n")}\n`);
     process.exitCode = 1;
   } else {
-    process.stdout.write(`JSDoc проверен в ${files.length} TypeScript-файлах и scripts/package-macos.mjs.\n`);
+    process.stdout.write(`JSDoc проверен в ${files.length} TypeScript-файлах и ${scriptsWithLocalJSDoc.length} скриптах сборки.\n`);
   }
 }
 

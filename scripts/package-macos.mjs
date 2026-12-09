@@ -199,7 +199,16 @@ verifyMinimumSystem(app);
 // заменяет Developer ID и нотариализацию; Gatekeeper всё ещё требует разрешить app.
 run("codesign", ["--force", "--deep", "--sign", "-", app]);
 run("codesign", ["--verify", "--deep", "--strict", "--verbose=2", app]);
-run(join(macos, "EbbStyleDNA"), ["--self-test"]);
+/** Изолированная база, которую self-test создаёт только внутри каталога сборки. */
+const selfTestDataDirectory = join(output, "self-test-data");
+await mkdir(selfTestDataDirectory, { recursive: true });
+try {
+  run(join(macos, "EbbStyleDNA"), ["--self-test"], {
+    env: { ...process.env, EBB_STYLE_DNA_SELF_TEST_DATA_DIR: selfTestDataDirectory },
+  });
+} finally {
+  await rm(selfTestDataDirectory, { recursive: true, force: true });
+}
 
 /** Временная структура корня образа диска. */
 const dmgRoot = join(output, "dmg-root");
