@@ -109,15 +109,22 @@ describe("HTTP протокол локального анимационного 
       /** Путь к минимальному манифесту анимации. */
       const manifestPath = join(root, "manifest.json");
       await writeFile(manifestPath, "{\"schemaVersion\":\"1.0\"}\n");
-      /** Сервер, использующий Three.js, доступный рядом с импортированным модулем. */
-      const server = await startAnimated3dServer({ rootDirectory: root, port: 0 });
+      /** Рабочая папка теста до переключения в каталог без зависимостей. */
+      const originalWorkingDirectory = process.cwd();
+      process.chdir(root);
       try {
-        /** Ответ с модулем Three.js, который нужен браузерному стенду. */
-        const response = await send(server.port, "/vendor/three/build/three.module.js");
-        expect(response.status).toBe(200);
-        expect(response.body).toContain("THREE");
+        /** Сервер должен найти Three.js относительно runtime, не в cwd. */
+        const server = await startAnimated3dServer({ rootDirectory: root, port: 0 });
+        try {
+          /** Ответ с модулем Three.js, который нужен браузерному стенду. */
+          const response = await send(server.port, "/vendor/three/build/three.module.js");
+          expect(response.status).toBe(200);
+          expect(response.body).toContain("THREE");
+        } finally {
+          await server.close();
+        }
       } finally {
-        await server.close();
+        process.chdir(originalWorkingDirectory);
       }
     },
   );
