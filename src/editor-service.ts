@@ -1017,12 +1017,6 @@ export const startEditorServer = async (options: EditorServerOptions): Promise<E
         const localStorage = resolve(dataDirectory, ".ebb-style-dna");
         await mkdir(localStorage, { recursive: true });
         await writeFile(resolve(localStorage, "reference-catalog.json"), `${JSON.stringify(importedCatalog, null, 2)}\n`, "utf8");
-        if (body.mode === "fixture") {
-          const fixtureDirectory = resolve(dataDirectory, "examples/plan-2");
-          await mkdir(fixtureDirectory, { recursive: true });
-          const fixture = await readFile(resolve(process.cwd(), "examples/plan-2/visual-observations.json"));
-          await writeFile(resolve(fixtureDirectory, "visual-observations.json"), fixture);
-        }
         const category = importedCatalog.references[0]?.category ?? "symbol";
         const existing = store.listStyles().find(
           /** Ищет паспорт, которому принадлежит импортированный набор. */

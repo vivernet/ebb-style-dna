@@ -63,6 +63,25 @@ describe("цикл анализа референсов plan-2", () => {
     expect(catalog.references.every((reference) => reference.colors.length > 0)).toBe(true);
   });
 
+  /** Проверяет fallback на module-relative fixture из поставки без checkout. */
+  it("читает fixture из runtime-пути, когда в рабочем каталоге нет примера", async () => {
+    /** Изолированный каталог и manifest для тестового проекта. */
+    const { projectRoot, manifestPath } = await createFixtureProject();
+    /** Результат импорта синтетического набора в проект. */
+    const imported = await importReferenceManifest(manifestPath, projectRoot);
+    await rm(join(projectRoot, "examples/plan-2/visual-observations.json"));
+
+    await analyzeReferenceCatalog(imported.catalogId, { analyzer: "fixture:plan-2" }, projectRoot);
+
+    /** JSON-обмен, сформированный fallback fixture-анализатором. */
+    const exchange = JSON.parse(await readFile(join(projectRoot, ".ebb-style-dna/analysis-exchange.json"), "utf8")) as {
+      analyzerVersion: string;
+      response: { observations: unknown[] };
+    };
+    expect(exchange.analyzerVersion).toBe("fixture-plan-2.1");
+    expect(exchange.response.observations).toHaveLength(7);
+  });
+
   /** Проверяет черновик, конфликт света, основания, изоляцию приватных полей и ручной паспорт. */
   it("создаёт обоснованный черновик и сохраняет локальные сведения вне отчёта", async () => {
     const { projectRoot, manifestPath } = await createFixtureProject();

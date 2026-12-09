@@ -65,17 +65,26 @@ export function hasRussianJSDoc(source, checkLocalVariables = false) {
 
 /** Проверяет русскоязычный JSDoc у всех точных локальных объявлений, переданных для контроля. */
 function missingJSDocForDeclarations(source, declarationText) {
+  /** AST-дерево исходника, в котором ищутся проверяемые объявления. */
   const sourceFile = ts.createSourceFile("source.ts", source, ts.ScriptTarget.Latest, true);
+  /** Признаки наличия русского JSDoc у найденных объявлений. */
   const matches = [];
+  /** Рекурсивно собирает все объявления с переданным точным началом. */
   const visit = (node) => {
     if (ts.isVariableStatement(node) && node.getText(sourceFile).startsWith(declarationText)) {
       matches.push(ts.getJSDocCommentsAndTags(node)
-        .some((doc) => /[А-Яа-яЁё]/u.test(doc.getText(sourceFile))));
+        .some(
+          /** Определяет, содержит ли JSDoc русский текст. */
+          (doc) => /[А-Яа-яЁё]/u.test(doc.getText(sourceFile)),
+        ));
     }
     ts.forEachChild(node, visit);
   };
   visit(sourceFile);
-  return matches.length === 0 || matches.some((isDocumented) => !isDocumented);
+  return matches.length === 0 || matches.some(
+    /** Считает нарушением отсутствие JSDoc хотя бы у одного совпадения. */
+    (isDocumented) => !isDocumented,
+  );
 }
 
 /** Завершает проверку с ненулевым кодом при неполной документации. */
@@ -131,6 +140,23 @@ async function main() {
     if (missingJSDocForDeclarations(source, declarationText)) {
       errors.push(`${sourcePath}: локальное объявление ${declarationText.split("\\n", 1)[0]} отсутствует или не содержит русскоязычный JSDoc`);
     }
+  }
+  /** Исходник checker-модуля для строгой проверки новых внутренних реализаций. */
+  const checkerSource = await readFile(new URL(import.meta.url), "utf8");
+  /** AST модуля checker для выбора новой функции точечной проверки. */
+  const checkerSourceFile = ts.createSourceFile("check-jsdoc.mjs", checkerSource, ts.ScriptTarget.Latest, true);
+  /** Объявление helper, который обязан документировать все внутренние узлы. */
+  const checkerFunction = checkerSourceFile.statements.find(
+    /** Ищет точечный helper по уникальному имени. */
+    (statement) => ts.isFunctionDeclaration(statement) && statement.name?.text === "missingJSDocForDeclarations",
+  );
+  if (!checkerFunction) {
+    errors.push("scripts/check-jsdoc.mjs: не найдена функция проверки локального JSDoc");
+  } else {
+    errors.push(...hasRussianJSDoc(checkerSource.slice(checkerFunction.getFullStart(), checkerFunction.end), true).map(
+      /** Помечает ошибки строгой самопроверки checker-модуля. */
+      (error) => `scripts/check-jsdoc.mjs: ${error}`,
+    ));
   }
   if (errors.length) {
     process.stderr.write(`${errors.join("\n")}\n`);

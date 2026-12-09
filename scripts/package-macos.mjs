@@ -117,6 +117,9 @@ await rm(runtimeStage, { recursive: true, force: true });
 // потому что allow-list пакета pnpm включает только каталог dist.
 await mkdir(join(runtime, "scripts"), { recursive: true });
 await cp(join(root, "scripts/blender"), join(runtime, "scripts/blender"), { recursive: true });
+/** Подготовленный анализатором fixture, необходимый установленному редактору. */
+const fixtureSource = join(root, "examples/plan-2/visual-observations.json");
+await access(fixtureSource);
 for (const script of ["build_static_pilot.py", "build_animated_pilot.py"]) {
   await access(join(runtime, "scripts/blender", script));
 }
@@ -124,6 +127,11 @@ await Promise.all(["src", "test", "examples", "docs", "openspec", ".github"].map
   /** Удаляет из bundle каталоги исходников и разработки. */
   (path) => rm(join(runtime, path), { recursive: true, force: true }),
 ));
+/** Подпапка runtime с данными, которые синтетический анализатор открывает из module-relative пути. */
+const fixtureDirectory = join(runtime, "examples/plan-2");
+await mkdir(fixtureDirectory, { recursive: true });
+await copyFile(fixtureSource, join(fixtureDirectory, "visual-observations.json"));
+await access(join(fixtureDirectory, "visual-observations.json"));
 /** Удаляет dev-only метаданные из автономного runtime manifest. */
 const runtimeManifest = JSON.parse(await readFile(join(runtime, "package.json"), "utf8"));
 delete runtimeManifest.devDependencies;
