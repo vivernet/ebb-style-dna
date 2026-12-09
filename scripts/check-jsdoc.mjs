@@ -87,6 +87,30 @@ function missingJSDocForDeclarations(source, declarationText) {
   );
 }
 
+/** Строго проверяет JSDoc всех локальных объявлений и свойств внутри выбранного тестового callback. */
+function missingJSDocInTestBody(source, testTitle) {
+  /** AST-дерево тестового файла для поиска сценария по заголовку. */
+  const sourceFile = ts.createSourceFile("test-source.ts", source, ts.ScriptTarget.Latest, true);
+  /** Callback теста, чьи внутренние объявления нужно проверить. */
+  let testBody = null;
+  /** Ищет callback единственного теста с указанным заголовком. */
+  const visit = (node) => {
+    if (ts.isCallExpression(node)
+      && node.expression.getText(sourceFile) === "it"
+      && node.arguments[0]
+      && ts.isStringLiteralLike(node.arguments[0])
+      && node.arguments[0].text === testTitle
+      && node.arguments[1]
+      && ts.isArrowFunction(node.arguments[1])) {
+      testBody = node.arguments[1];
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sourceFile);
+  if (!testBody) return [`${testTitle}: тестовый callback не найден`];
+  return hasRussianJSDoc(source.slice(testBody.getFullStart(), testBody.end), true);
+}
+
 /** Завершает проверку с ненулевым кодом при неполной документации. */
 async function main() {
   const files = await findSources("src");
@@ -134,6 +158,7 @@ async function main() {
     ["src/editor-service.ts", "const apiKey = (await credentials.resolve(environmentKeyConsent)).key;"],
     ["src/editor-service.ts", "const openAiApiKey = body.mode === \"openai\"\n            ? (await credentials.resolve(environmentKeyConsent)).key\n            : undefined;"],
     ["src/cli.ts", "const apiKey = (await openAiCredentials.resolve(false)).key;"],
+    ["test/asset-study.test.ts", "const consent = await fetch(`${baseUrl}/api/credentials/environment-consent`,"],
   ];
   for (const [sourcePath, declarationText] of requiredLocalDeclarations) {
     /** Исходник проверяемого локального объявления. */
@@ -142,22 +167,38 @@ async function main() {
       errors.push(`${sourcePath}: локальное объявление ${declarationText.split("\\n", 1)[0]} отсутствует или не содержит русскоязычный JSDoc`);
     }
   }
+  /** Новые тестовые callback-и, для которых следует проверять локалы и свойства типов. */
+  const requiredTestBodies = [
+    ["test/reference-workflow.test.ts", "читает fixture из runtime-пути, когда в рабочем каталоге нет примера"],
+  ];
+  for (const [sourcePath, testTitle] of requiredTestBodies) {
+    /** Исходник с тестом, внутренние объявления которого проходят строгий JSDoc-контроль. */
+    const source = await readFile(sourcePath, "utf8");
+    errors.push(...missingJSDocInTestBody(source, testTitle).map(
+      /** Добавляет путь тестового файла к каждой JSDoc ошибке. */
+      (error) => `${sourcePath}: ${error}`,
+    ));
+  }
   /** Исходник checker-модуля для строгой проверки новых внутренних реализаций. */
   const checkerSource = await readFile(new URL(import.meta.url), "utf8");
   /** AST модуля checker для выбора новой функции точечной проверки. */
   const checkerSourceFile = ts.createSourceFile("check-jsdoc.mjs", checkerSource, ts.ScriptTarget.Latest, true);
-  /** Объявление helper, который обязан документировать все внутренние узлы. */
-  const checkerFunction = checkerSourceFile.statements.find(
-    /** Ищет точечный helper по уникальному имени. */
-    (statement) => ts.isFunctionDeclaration(statement) && statement.name?.text === "missingJSDocForDeclarations",
-  );
-  if (!checkerFunction) {
-    errors.push("scripts/check-jsdoc.mjs: не найдена функция проверки локального JSDoc");
-  } else {
-    errors.push(...hasRussianJSDoc(checkerSource.slice(checkerFunction.getFullStart(), checkerFunction.end), true).map(
-      /** Помечает ошибки строгой самопроверки checker-модуля. */
-      (error) => `scripts/check-jsdoc.mjs: ${error}`,
-    ));
+  /** Helper-ы checker-модуля, локальные объявления которых проверяются самопроверкой. */
+  const checkerFunctionNames = ["missingJSDocForDeclarations", "missingJSDocInTestBody"];
+  for (const functionName of checkerFunctionNames) {
+    /** Объявление helper по имени, для которого включена самопроверка. */
+    const checkerFunction = checkerSourceFile.statements.find(
+      /** Сопоставляет имя корневого объявления с выбранным helper. */
+      (statement) => ts.isFunctionDeclaration(statement) && statement.name?.text === functionName,
+    );
+    if (!checkerFunction) {
+      errors.push(`scripts/check-jsdoc.mjs: не найдена функция ${functionName}`);
+    } else {
+      errors.push(...hasRussianJSDoc(checkerSource.slice(checkerFunction.getFullStart(), checkerFunction.end), true).map(
+        /** Помечает ошибки самопроверки локальных объявлений checker-а. */
+        (error) => `scripts/check-jsdoc.mjs: ${error}`,
+      ));
+    }
   }
   if (errors.length) {
     process.stderr.write(`${errors.join("\n")}\n`);
