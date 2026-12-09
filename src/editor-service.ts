@@ -13,6 +13,7 @@ import { describePassport } from "./operations.js";
 import { stylePassportSchema, type StylePassport } from "./style.js";
 import { createExecutionManifest, enqueueExecution, importExecutionResponse, recoverInterruptedExecutions, resolveExecutionAssetPath, sha256, type ExecutionManifest } from "./execution.js";
 import { runOpenAiAttempt, reconcileOpenAiAttempt } from "./openai-adapter.js";
+import { openAiCredentials, type OpenAiCredentialManager } from "./openai-credentials.js";
 import { recolorSvgElement, renderSvgGroup, type SvgExpectation } from "./svg-assets.js";
 
 /** Параметры локального браузерного сервиса. */
@@ -21,6 +22,8 @@ export interface EditorServerOptions {
   dataDirectory: string;
   /** TCP порт, доступный только на loopback. */
   port: number;
+  /** Менеджер секретов; подмена нужна изолированным тестам. */
+  credentials?: OpenAiCredentialManager;
 }
 
 /** Сервер редактора и метод его безопасного завершения. */
@@ -434,6 +437,14 @@ const isSameLocalOrigin = (request: IncomingMessage, token: string, port: number
   return request.headers["x-ebb-token"] === token;
 };
 
+/** Требует точный loopback Host, обязательный same-origin Origin и токен. */
+const isStrictLocalOrigin = (request: IncomingMessage, token: string, port: number): boolean => {
+  const host = request.headers.host;
+  return (host === `127.0.0.1:${port}` || host === `localhost:${port}`)
+    && request.headers.origin === `http://${host}`
+    && request.headers["x-ebb-token"] === token;
+};
+
 /** Создаёт минимальный допустимый паспорт для выбранного стиля и категории. */
 const makeEmptyPassport = (styleId: string, category: "symbol" | "character" | "environment" | "ui", subject: string): StylePassport => stylePassportSchema.parse({
   schemaVersion: "0.1-draft",
@@ -526,6 +537,8 @@ export const startEditorServer = async (options: EditorServerOptions): Promise<E
     throw error;
   }
   const token = randomBytes(24).toString("hex");
+  const credentials = options.credentials ?? openAiCredentials;
+  let environmentKeyConsent = false;
   let boundPort = options.port;
   const server: Server = createServer(
     /** Проверяет маршрут и выполняет локальную операцию интерфейса. */
@@ -533,6 +546,10 @@ export const startEditorServer = async (options: EditorServerOptions): Promise<E
     const address = request.url ?? "/";
     const url = new URL(address, `http://${request.headers.host ?? "127.0.0.1"}`);
     try {
+      if (request.method === "GET" && url.pathname === "/health") {
+        sendJson(response, 200, { status: "ok" });
+        return;
+      }
       if (request.method === "GET" && url.pathname === "/") {
         response.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
         response.end(editorPage(token));
@@ -541,6 +558,50 @@ export const startEditorServer = async (options: EditorServerOptions): Promise<E
       if (request.method === "GET" && url.pathname === "/studies") {
         response.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
         response.end(assetStudyPage(token));
+        return;
+      }
+      if (url.pathname.startsWith("/api/credentials/")) {
+        if (request.method !== "POST" || !isStrictLocalOrigin(request, token, boundPort)) {
+          sendJson(response, 403, { error: "Управление ключом разрешено только из этой локальной сессии" });
+          return;
+        }
+        const action = url.pathname.slice("/api/credentials/".length);
+        if (action === "status") {
+          sendJson(response, 200, { ...(await credentials.status()), environmentKeyConsent });
+          return;
+        }
+        if (action === "save") {
+          const body = await readJsonBody(request, 8192) as {
+            /** Секрет, который будет передан в macOS Keychain. */
+            key?: unknown;
+          };
+          if (typeof body.key !== "string") throw new Error("Укажите API key");
+          await credentials.save(body.key);
+          environmentKeyConsent = false;
+          sendJson(response, 200, { ...(await credentials.status()), environmentKeyConsent });
+          return;
+        }
+        if (action === "delete") {
+          await credentials.delete();
+          sendJson(response, 200, { ...(await credentials.status()), environmentKeyConsent });
+          return;
+        }
+        if (action === "environment-consent") {
+          const body = await readJsonBody(request, 1024) as {
+            /** Явный ответ пользователя на применение переменной окружения. */
+            confirm?: unknown;
+          };
+          if (body.confirm === true) {
+            const status = await credentials.status();
+            if (!status.environmentKeyAvailable) throw new Error("OPENAI_API_KEY отсутствует в окружении этого процесса");
+            environmentKeyConsent = true;
+          } else {
+            environmentKeyConsent = false;
+          }
+          sendJson(response, 200, { ...(await credentials.status()), environmentKeyConsent });
+          return;
+        }
+        sendJson(response, 404, { error: "Неизвестная операция с учётными данными" });
         return;
       }
       if (!isSameLocalOrigin(request, token, boundPort)) {
@@ -739,7 +800,8 @@ export const startEditorServer = async (options: EditorServerOptions): Promise<E
         if (request.method === "POST" && action === "authorize") {
           const body = await readJsonBody(request) as StudyAuthorizationRequest;
           if (body.confirm48ImageRun !== true) throw new Error("Подтвердите отдельно запуск внешней серии из 48 изображений");
-          const result = authorizeAndStartAssetStudy(store, dataDirectory, studyId);
+          const apiKey = (await credentials.resolve(environmentKeyConsent)).key;
+          const result = authorizeAndStartAssetStudy(store, dataDirectory, studyId, apiKey);
           sendJson(response, 200, result);
           return;
         }
@@ -753,7 +815,8 @@ export const startEditorServer = async (options: EditorServerOptions): Promise<E
           if (!slot || slot.status !== "needs-reconciliation") throw new Error("Для этого слепого слота нет внешнего ответа для сверки");
           const attempt = store.getExecutionAttempt(slot.attemptId);
           if (!attempt || attempt.mode !== "openai") throw new Error("Сверка недоступна для слота");
-          const reconciled = await reconcileOpenAiAttempt(store, dataDirectory, attempt);
+          const apiKey = (await credentials.resolve(environmentKeyConsent)).key;
+          const reconciled = await reconcileOpenAiAttempt(store, dataDirectory, attempt, apiKey);
           sendJson(response, 200, { status: reconciled.status });
           return;
         }
@@ -859,14 +922,16 @@ export const startEditorServer = async (options: EditorServerOptions): Promise<E
         if (request.method === "POST" && action === "run") {
           const attempt = store.getExecutionAttempt(attemptId);
           if (!attempt || attempt.mode !== "openai") throw new Error("Попытка OpenAI не найдена");
-          const result = await runOpenAiAttempt(store, dataDirectory, attempt);
+          const apiKey = (await credentials.resolve(environmentKeyConsent)).key;
+          const result = await runOpenAiAttempt(store, dataDirectory, attempt, apiKey);
           sendJson(response, 200, { attempt: result });
           return;
         }
         if (request.method === "POST" && action === "reconcile") {
           const attempt = store.getExecutionAttempt(attemptId);
           if (!attempt || attempt.mode !== "openai") throw new Error("Попытка OpenAI не найдена");
-          const result = await reconcileOpenAiAttempt(store, dataDirectory, attempt);
+          const apiKey = (await credentials.resolve(environmentKeyConsent)).key;
+          const result = await reconcileOpenAiAttempt(store, dataDirectory, attempt, apiKey);
           sendJson(response, 200, { attempt: result });
           return;
         }
@@ -1054,6 +1119,9 @@ export const startEditorServer = async (options: EditorServerOptions): Promise<E
           );
           if (!revision || !brief) throw new Error("Утверждённая редакция или бриф не найдены");
           if (brief.profile.format === "SVG" && body.mode === "openai") throw new Error("Прямой OpenAI-адаптер поддерживает PNG/WebP; для SVG выберите внешнего исполнителя");
+          const openAiApiKey = body.mode === "openai"
+            ? (await credentials.resolve(environmentKeyConsent)).key
+            : undefined;
           const operation = body.operation ?? "generation";
           let inputs: ExecutionSourceInput[] = [];
           if (operation !== "generation") {
@@ -1112,8 +1180,8 @@ export const startEditorServer = async (options: EditorServerOptions): Promise<E
           const exportDirectory = resolve(dataDirectory, "exports");
           await mkdir(exportDirectory, { recursive: true });
           await writeFile(resolve(exportDirectory, `${job.id}.json`), `${JSON.stringify(manifest, null, 2)}\n`, "utf8");
-          if (attempt.mode === "openai") {
-            void runOpenAiAttempt(store, dataDirectory, attempt).catch(
+          if (attempt.mode === "openai" && openAiApiKey) {
+            void runOpenAiAttempt(store, dataDirectory, attempt, openAiApiKey).catch(
               /** Ошибка сохранена в попытке и показывается через очередь. */
               () => undefined,
             );

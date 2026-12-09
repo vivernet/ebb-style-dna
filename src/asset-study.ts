@@ -200,10 +200,10 @@ export const prepareAssetStudy = async (store: EditorStore, input: unknown): Pro
 };
 
 /** Разрешает внешний запуск только после явного подтверждения в локальном интерфейсе. */
-export const authorizeAndStartAssetStudy = (store: EditorStore, dataDirectory: string, studyId: string): AssetStudyLaunchResult => {
+export const authorizeAndStartAssetStudy = (store: EditorStore, dataDirectory: string, studyId: string, apiKey: string): AssetStudyLaunchResult => {
   store.authorizeAssetStudy(studyId);
   const slots = store.listAssetStudySlots(studyId);
-  if (!process.env.OPENAI_API_KEY) {
+  if (!apiKey) {
     for (const slot of slots) {
       if (slot.status === "queued") store.blockAssetStudySlot(slot.id, "BLOCKED: не задан OPENAI_API_KEY");
     }
@@ -212,7 +212,7 @@ export const authorizeAndStartAssetStudy = (store: EditorStore, dataDirectory: s
   for (const slot of slots) {
     if (slot.status !== "queued" || !store.isStudyExecutionRunnable(slot.attemptId)) continue;
     const attempt = store.getExecutionAttempt(slot.attemptId);
-    if (attempt) void runOpenAiAttempt(store, dataDirectory, attempt).catch(
+    if (attempt) void runOpenAiAttempt(store, dataDirectory, attempt, apiKey).catch(
       /** Ошибка внешнего вызова записывается внутри попытки. */
       () => undefined,
     );

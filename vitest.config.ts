@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { defineConfig } from "vitest/config";
+import { configDefaults, defineConfig } from "vitest/config";
 
 /** Изолированный тестовый корень guard-кеша в доступном каталоге временных файлов. */
 const testGuardHome = mkdtempSync(join(tmpdir(), "ebb-style-dna-vitest-"));
@@ -12,5 +12,5 @@ mkdirSync(join(testGuardHome, ".cache", "ebb-style-dna", "locks"), { recursive: 
 process.on("exit", () => rmSync(testGuardHome, { recursive: true, force: true }));
 
 export default defineConfig({
-  test: {},
+  test: { exclude: [...configDefaults.exclude, "**/release/**"] },
 });

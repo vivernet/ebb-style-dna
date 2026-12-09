@@ -112,6 +112,7 @@ export const runOpenAiAttempt = async (
   store: EditorStore,
   dataDirectory: string,
   attempt: ExecutionAttempt,
+  apiKey = "",
   signal?: AbortSignal,
 ): Promise<ExecutionAttempt> => {
   if (!store.isStudyExecutionRunnable(attempt.attemptId)) throw new Error("Попытка исследования не разрешена владельцем или заблокирована");
@@ -146,7 +147,6 @@ export const runOpenAiAttempt = async (
     throw new Error("Хэш сохранённого запроса не совпадает");
   }
   if (!store.claimOpenAiAttempt(attempt.attemptId)) throw new Error("Попытка уже запущена, завершена или требует сверки; повторный вызов запрещён");
-  const apiKey = process.env.OPENAI_API_KEY;
   if (!apiKey) {
     store.updateExecutionAttempt(attempt.attemptId, "failed", { errorMessage: "Не задан OPENAI_API_KEY" });
     throw new Error("Не задан OPENAI_API_KEY");
@@ -225,10 +225,10 @@ export const reconcileOpenAiAttempt = async (
   store: EditorStore,
   dataDirectory: string,
   attempt: ExecutionAttempt,
+  apiKey = "",
 ): Promise<ExecutionAttempt> => {
   const id = attempt.providerResponseId;
   if (!id) throw new Error("У попытки нет внешнего ID; её нельзя автоматически отправить повторно");
-  const apiKey = process.env.OPENAI_API_KEY;
   if (!apiKey) throw new Error("Не задан OPENAI_API_KEY для сверки");
   const response = await fetch(`${responsesUrl}/${encodeURIComponent(id)}`, { headers: { authorization: `Bearer ${apiKey}` } });
   if (!response.ok) throw new Error(`OpenAI вернул HTTP ${response.status} при сверке`);

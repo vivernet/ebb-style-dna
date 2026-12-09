@@ -13,6 +13,12 @@ export const editorPage = (token: string): string => `<!doctype html>
 <header><h1>Ebb Style DNA · локальный редактор паспортов</h1><a style="color:#fff" href="/studies">Слепое исследование ассетов</a></header>
 <main>
   <nav>
+    <section><h2>Учётные данные OpenAI</h2><p id="credentialStatus" class="muted">Проверка локального хранилища…</p>
+      <label>API key<input id="openAiKey" type="password" autocomplete="new-password" spellcheck="false" placeholder="sk-…"></label>
+      <div class="row"><button id="saveOpenAiKey" class="primary">Сохранить в macOS Keychain</button><button id="deleteOpenAiKey">Удалить ключ</button></div>
+      <button id="allowEnvironmentKey">Разрешить OPENAI_API_KEY на эту сессию</button>
+      <p class="muted">Ключ из окружения используется только после отдельного согласия и только до перезапуска редактора.</p>
+    </section>
     <section><h2>Библиотека стилей</h2><div id="library"></div>
       <h3>Новый паспорт</h3>
       <label>ID стиля<input id="newStyleId" placeholder="my-style"></label>
@@ -64,6 +70,43 @@ async function api(path, options={}) {
   const value = type.includes('application/json') ? await response.json() : await response.text();
   if (!response.ok) throw new Error(value.error||value||'Ошибка запроса');
   return value;
+}
+
+/** Загружает только безопасные флаги наличия ключа, не читая секрет в браузер. */
+async function refreshCredentialStatus() {
+  /** Безопасная сводка наличия ключа, без его значения. */
+  const status=await api('/api/credentials/status',{method:'POST',body:'{}'});
+  /** Текст состояния системного Keychain для пользователя. */
+  const state=status.keychainConfigured?'Ключ сохранён в macOS Keychain.':status.keychainAvailable?'Ключ не задан. Keychain доступен.':'Keychain доступен только в установленном приложении.';
+  /** Текст наличия переменной окружения без раскрытия её значения. */
+  const env=status.environmentKeyAvailable?' В окружении процесса найден OPENAI_API_KEY.':'';
+  $('credentialStatus').textContent=state+env+(status.environmentKeyConsent?' Согласие на env-ключ действует до закрытия приложения.':'');
+}
+
+/** Сохраняет введённый секрет в системный Keychain и сразу очищает поле. */
+async function saveOpenAiKey() {
+  /** Поле ввода, содержимое которого не сохраняется в браузерном хранилище. */
+  const input=$('openAiKey');
+  /** Введённый владельцем ключ для передачи по локальному same-origin каналу. */
+  const key=input.value;
+  if(!key)throw new Error('Введите API key');
+  await api('/api/credentials/save',{method:'POST',body:JSON.stringify({key})});
+  input.value=''; await refreshCredentialStatus(); message('Ключ сохранён в macOS Keychain.');
+}
+
+/** Удаляет сохранённый ключ после отдельного подтверждения. */
+async function deleteOpenAiKey() {
+  if(!window.confirm('Удалить сохранённый в macOS Keychain ключ OpenAI?'))return;
+  await api('/api/credentials/delete',{method:'POST',body:'{}'});
+  await refreshCredentialStatus(); message('Ключ удалён из macOS Keychain.');
+}
+
+/** Запрашивает отдельное согласие на env-ключ до закрытия текущего редактора. */
+async function allowEnvironmentKey() {
+  /** Ответ владельца для отдельного согласия на env-ключ. */
+  const confirm=window.confirm('Разрешить использовать OPENAI_API_KEY из окружения этого процесса для запросов OpenAI до перезапуска редактора?');
+  await api('/api/credentials/environment-consent',{method:'POST',body:JSON.stringify({confirm})});
+  await refreshCredentialStatus(); message(confirm?'Согласие действует только в этой сессии редактора.':'Согласие на env-ключ отозвано.');
 }
 
 /** Показывает сообщение об ошибке или выполненном действии. */
@@ -485,6 +528,15 @@ $('createStyle').onclick=
     /** Отображает ошибку создания паспорта. */
     error=>message(error.message,true),
   );
+$('saveOpenAiKey').onclick=/** Сохраняет ключ и показывает ошибку без его содержимого. */ ()=>saveOpenAiKey().catch(
+  /** Отображает безопасную диагностику Keychain. */ error=>message(error.message,true),
+);
+$('deleteOpenAiKey').onclick=/** Удаляет ключ и показывает безопасную диагностику. */ ()=>deleteOpenAiKey().catch(
+  /** Отображает безопасную диагностику удаления. */ error=>message(error.message,true),
+);
+$('allowEnvironmentKey').onclick=/** Сохраняет согласие только в памяти сервера. */ ()=>allowEnvironmentKey().catch(
+  /** Отображает безопасную диагностику согласия. */ error=>message(error.message,true),
+);
 $('analyze').onclick=
   /** Запускает анализ выбранного набора из браузера. */
   ()=>runAnalysis().catch(
@@ -493,6 +545,10 @@ $('analyze').onclick=
   );
 refreshLibrary().catch(
   /** Показывает ошибку начальной загрузки библиотеки. */
+  error=>message(error.message,true),
+);
+refreshCredentialStatus().catch(
+  /** Показывает ошибку недоступности настроек учётных данных. */
   error=>message(error.message,true),
 );
 </script>
