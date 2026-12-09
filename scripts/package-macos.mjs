@@ -86,7 +86,14 @@ await cp(runtimeStage, runtime, { recursive: true });
 await relocateRuntimeSymlinks(runtime);
 await verifyRuntimeSymlinks(runtime);
 await rm(runtimeStage, { recursive: true, force: true });
-await Promise.all(["src", "test", "examples", "docs", "openspec", "scripts", ".github"].map((path) => rm(join(runtime, path), { recursive: true, force: true })));
+// The standalone Blender pilots load these helper scripts at runtime; copy
+// them separately because pnpm's package file allow-list contains only dist.
+await mkdir(join(runtime, "scripts"), { recursive: true });
+await cp(join(root, "scripts/blender"), join(runtime, "scripts/blender"), { recursive: true });
+for (const script of ["build_static_pilot.py", "build_animated_pilot.py"]) {
+  await access(join(runtime, "scripts/blender", script));
+}
+await Promise.all(["src", "test", "examples", "docs", "openspec", ".github"].map((path) => rm(join(runtime, path), { recursive: true, force: true })));
 /** Удаляет dev-only метаданные из автономного runtime manifest. */
 const runtimeManifest = JSON.parse(await readFile(join(runtime, "package.json"), "utf8"));
 delete runtimeManifest.devDependencies;

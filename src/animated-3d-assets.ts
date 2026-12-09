@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { spawn } from "node:child_process";
 import { cp, mkdir, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { fileURLToPath } from "node:url";
 import sharp from "sharp";
 import { inspectRaster } from "./image-assets.js";
 import { validateStaticVariantManifest, type StaticVariantManifest } from "./static-3d-assets.js";
@@ -1163,7 +1164,9 @@ export const createAnimatedPilot = async (
   const inputRoot = join(outputRoot, "input");
   const copiedManifestPath = join(inputRoot, "manifest.json");
   const sourceBlendPath = join(inputRoot, staticManifest.artifacts.source.path);
-  const scriptPath = resolve(options.blenderScript ?? join(process.cwd(), "scripts/blender/build_animated_pilot.py"));
+  const scriptPath = options.blenderScript
+    ? resolve(options.blenderScript)
+    : fileURLToPath(new URL("../scripts/blender/build_animated_pilot.py", import.meta.url));
   const blenderExecutable = options.blenderExecutable ?? "blender";
   await mkdir(outputRoot, { recursive: false });
   try {
