@@ -83,11 +83,19 @@ async function main() {
       }
     }
   }
+  /** Скрипт упаковки, где проверяются также локальные объявления. */
+  const packageScriptPath = "scripts/package-macos.mjs";
+  /** Исходник упаковщика, проходящий тот же языковой JSDoc-контроль. */
+  const packageScript = await readFile(packageScriptPath, "utf8");
+  errors.push(...hasRussianJSDoc(packageScript, true).map(
+    /** Добавляет путь скрипта к сообщению о недокументированном объявлении. */
+    (error) => `${packageScriptPath}: ${error}`,
+  ));
   if (errors.length) {
     process.stderr.write(`${errors.join("\n")}\n`);
     process.exitCode = 1;
   } else {
-    process.stdout.write(`JSDoc проверен в ${files.length} файлах.\n`);
+    process.stdout.write(`JSDoc проверен в ${files.length} TypeScript-файлах и scripts/package-macos.mjs.\n`);
   }
 }
 

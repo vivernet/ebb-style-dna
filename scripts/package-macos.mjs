@@ -11,24 +11,42 @@ const output = resolve(root, "release");
 /** Версия, закреплённая в package.json для текущего релиза. */
 const packageJson = JSON.parse(await readFile(join(root, "package.json"), "utf8"));
 
-/** Запускает программу без shell-интерпретации и прерывает сборку при ошибке. @param {string} command Команда. @param {string[]} args Аргументы процесса. @param {object} options Параметры запуска. @returns {Buffer|string} Вывод процесса. @throws При ненулевом коде команды. */
+/**
+ * Запускает программу без shell-интерпретации и прерывает сборку при ошибке.
+ * @param {string} command Имя программы.
+ * @param {string[]} args Аргументы процесса.
+ * @param {Object} options Дополнительные параметры execFileSync.
+ * @returns {Buffer|string} Вывод процесса.
+ * @throws При ненулевом коде команды.
+ */
 const run = (command, args, options = {}) => execFileSync(command, args, { cwd: root, stdio: "inherit", ...options });
 
-/** Rewrites pnpm deploy's absolute staging links to portable links inside the runtime. @param {string} directory Runtime directory. @returns {Promise<void>} Completed traversal. @throws If a dependency link escapes the staged runtime or targets a missing package. */
+/**
+ * Переписывает абсолютные ссылки pnpm deploy на переносимые ссылки внутри runtime.
+ * @param {string} directory Каталог runtime для рекурсивного обхода.
+ * @returns {Promise<void>} Завершает обход без результата.
+ * @throws Если ссылка выходит за staging-каталог или указывает на отсутствующий пакет.
+ */
 const relocateRuntimeSymlinks = async (directory) => {
   for (const entry of await readdir(directory, { withFileTypes: true })) {
+    /** Путь текущего файла или каталога в обходе. */
     const path = join(directory, entry.name);
     if (entry.isSymbolicLink()) {
+      /** Исходная цель ссылки, созданной pnpm. */
       const currentTarget = await readlink(path);
+      /** Абсолютная цель ссылки независимо от её исходной формы. */
       const resolvedTarget = isAbsolute(currentTarget)
         ? resolve(currentTarget)
         : resolve(dirname(path), currentTarget);
+      /** Путь цели относительно временной области deployment. */
       const targetFromStage = relative(runtimeStage, resolvedTarget);
       if (targetFromStage === ".." || targetFromStage.startsWith(`..${sep}`) || isAbsolute(targetFromStage)) {
         throw new Error(`Production dependency link escapes runtime staging: ${path} -> ${currentTarget}`);
       }
+      /** Путь той же зависимости в окончательном runtime bundle. */
       const bundleTarget = resolve(runtime, targetFromStage);
       await access(bundleTarget);
+      /** Относительная цель ссылки, переносимая вместе с bundle. */
       const portableTarget = relative(dirname(path), bundleTarget);
       if (currentTarget !== portableTarget) {
         await unlink(path);
@@ -40,13 +58,22 @@ const relocateRuntimeSymlinks = async (directory) => {
   }
 };
 
-/** Verifies that every runtime symlink resolves inside the packaged runtime. @param {string} directory Runtime directory. @returns {Promise<void>} Completed traversal. @throws If any link is broken or escapes the bundle. */
+/**
+ * Проверяет, что каждая ссылка runtime разрешается внутри установленного bundle.
+ * @param {string} directory Каталог runtime для рекурсивной проверки.
+ * @returns {Promise<void>} Завершает проверку без результата.
+ * @throws Если ссылка сломана или выходит за границы bundle.
+ */
 const verifyRuntimeSymlinks = async (directory) => {
+  /** Канонический путь корня установленного runtime. */
   const runtimeRoot = await realpath(runtime);
   for (const entry of await readdir(directory, { withFileTypes: true })) {
+    /** Путь текущего элемента обхода. */
     const path = join(directory, entry.name);
     if (entry.isSymbolicLink()) {
+      /** Каноническая цель проверяемой ссылки. */
       const target = await realpath(path);
+      /** Путь цели относительно корня runtime; родительский переход означает выход наружу. */
       const targetFromRuntime = relative(runtimeRoot, target);
       if (targetFromRuntime === ".." || targetFromRuntime.startsWith(`..${sep}`) || isAbsolute(targetFromRuntime)) {
         throw new Error(`Production dependency link escapes app bundle: ${path}`);
@@ -80,20 +107,23 @@ await chmod(join(macos, "EbbStyleDNA"), 0o755);
 await copyFile(process.execPath, join(resources, "node"));
 await chmod(join(resources, "node"), 0o755);
 run("pnpm", ["--config.inject-workspace-packages=true", "--filter", ".", "deploy", "--prod", runtimeStage]);
-// pnpm deploy creates absolute symlinks into its staging directory. Copy its
-// isolated layout, then rebase those links into the final runtime bundle.
+// pnpm deploy создаёт абсолютные ссылки на staging-каталог. Копируем
+// изолированный runtime и переписываем ссылки внутрь окончательного bundle.
 await cp(runtimeStage, runtime, { recursive: true });
 await relocateRuntimeSymlinks(runtime);
 await verifyRuntimeSymlinks(runtime);
 await rm(runtimeStage, { recursive: true, force: true });
-// The standalone Blender pilots load these helper scripts at runtime; copy
-// them separately because pnpm's package file allow-list contains only dist.
+// Blender-пилоты загружают эти обработчики при запуске. Копируем их отдельно,
+// потому что allow-list пакета pnpm включает только каталог dist.
 await mkdir(join(runtime, "scripts"), { recursive: true });
 await cp(join(root, "scripts/blender"), join(runtime, "scripts/blender"), { recursive: true });
 for (const script of ["build_static_pilot.py", "build_animated_pilot.py"]) {
   await access(join(runtime, "scripts/blender", script));
 }
-await Promise.all(["src", "test", "examples", "docs", "openspec", ".github"].map((path) => rm(join(runtime, path), { recursive: true, force: true })));
+await Promise.all(["src", "test", "examples", "docs", "openspec", ".github"].map(
+  /** Удаляет из bundle каталоги исходников и разработки. */
+  (path) => rm(join(runtime, path), { recursive: true, force: true }),
+));
 /** Удаляет dev-only метаданные из автономного runtime manifest. */
 const runtimeManifest = JSON.parse(await readFile(join(runtime, "package.json"), "utf8"));
 delete runtimeManifest.devDependencies;
@@ -102,18 +132,33 @@ delete runtimeManifest.scripts;
 delete runtimeManifest.packageManager;
 await writeFile(join(runtime, "package.json"), `${JSON.stringify(runtimeManifest, null, 2)}\n`, "utf8");
 
-/** Проверяет, что бинарный файл содержит только arm64 архитектуру. @param {string} path Полный путь к исполняемому файлу. @returns {void} Выход при несоответствии архитектуры. @throws Если файл не arm64. */
+/**
+ * Проверяет, что бинарный файл содержит только arm64 архитектуру.
+ * @param {string} path Полный путь к исполняемому файлу.
+ * @returns {void} Завершает проверку без результата.
+ * @throws Если файл содержит другую или несколько архитектур.
+ */
 const verifyArchitecture = (path) => {
+  /** Архитектуры, перечисленные утилитой lipo. */
   const architectures = execFileSync("lipo", ["-archs", path], { encoding: "utf8" }).trim().split(/\s+/u);
   if (architectures.length !== 1 || architectures[0] !== "arm64") throw new Error(`В пакет попал не arm64 бинарник: ${path}`);
 };
 
-/** Проверяет минимальную систему в Info.plist и фактическую версию Mach-O launcher. @param {string} bundlePath Путь к app bundle. @returns {void} Ничего не возвращает при совпадении deployment target и Info.plist. @throws Если plist или бинарник допускает неподдерживаемую версию macOS. */
+/**
+ * Сверяет минимальную macOS в Info.plist и Mach-O launcher.
+ * @param {string} bundlePath Путь к app bundle.
+ * @returns {void} Завершает проверку без результата.
+ * @throws Если plist или бинарник указывает неподдерживаемый deployment target.
+ */
 const verifyMinimumSystem = (bundlePath) => {
+  /** Путь к метаданным bundle. */
   const plistPath = join(bundlePath, "Contents/Info.plist");
+  /** Путь к исполняемому Swift launcher. */
   const launcherPath = join(bundlePath, "Contents/MacOS/EbbStyleDNA");
+  /** Минимальная версия системы, объявленная в plist. */
   const plistMinimum = execFileSync("/usr/libexec/PlistBuddy", ["-c", "Print :LSMinimumSystemVersion", plistPath], { encoding: "utf8" }).trim();
   if (plistMinimum !== "26.5.2") throw new Error(`LSMinimumSystemVersion должен быть 26.5.2, получено ${plistMinimum}`);
+  /** Фактическая версия системы, требуемая бинарником launcher. */
   const buildInfo = execFileSync("xcrun", ["vtool", "-show-build", launcherPath], { encoding: "utf8" });
   if (!/\bminos\s+26\.5\.2\b/u.test(buildInfo)) throw new Error("Swift launcher должен иметь macOS deployment target 26.5.2");
 };
@@ -126,6 +171,7 @@ for (const packageName of ["vitest", "typescript", "tsx", "@fission-ai/openspec"
     await access(join(runtime, "node_modules", packageName));
     throw new Error(`DevDependency ${packageName} попал в runtime package`);
   } catch (error) {
+    /** Ошибка отсутствия devDependency считается ожидаемой; остальные ошибки пробрасываются. */
     if (error instanceof Error && "code" in error && error.code !== "ENOENT") throw error;
     if (error instanceof Error && error.message.startsWith("DevDependency ")) throw error;
   }
@@ -149,8 +195,8 @@ const plist = `<?xml version="1.0" encoding="UTF-8"?>
 `;
 await writeFile(join(contents, "Info.plist"), plist, "utf8");
 verifyMinimumSystem(app);
-// Seal the complete app bundle with an ad-hoc signature. It makes no Developer
-// ID or notarization claim; macOS still requires a per-app Gatekeeper approval.
+// Добавляем ad-hoc подпись всему bundle для проверки его целостности. Она не
+// заменяет Developer ID и нотариализацию; Gatekeeper всё ещё требует разрешить app.
 run("codesign", ["--force", "--deep", "--sign", "-", app]);
 run("codesign", ["--verify", "--deep", "--strict", "--verbose=2", app]);
 run(join(macos, "EbbStyleDNA"), ["--self-test"]);
@@ -159,10 +205,11 @@ run(join(macos, "EbbStyleDNA"), ["--self-test"]);
 const dmgRoot = join(output, "dmg-root");
 await mkdir(dmgRoot, { recursive: true });
 await symlink("/Applications", join(dmgRoot, "Applications"));
+/** Копия app bundle, которая попадёт в корень образа. */
 const dmgApp = join(dmgRoot, "Ebb Style DNA.app");
 await cp(app, dmgApp, { recursive: true, verbatimSymlinks: true });
-// Re-seal the final copied bundle: copying can alter resource metadata that is
-// covered by the app signature, even when the source bundle remains valid.
+// Повторно подписываем копию для DMG: копирование может изменить метаданные,
+// покрытые подписью, даже если исходный bundle остаётся действительным.
 run("codesign", ["--force", "--deep", "--sign", "-", dmgApp]);
 run("codesign", ["--verify", "--deep", "--strict", "--verbose=2", dmgApp]);
 await copyFile(join(root, "LICENSE"), join(dmgRoot, "LICENSE.txt"));
@@ -173,9 +220,11 @@ await mkdir(notices, { recursive: true });
 await copyFile(join(root, "THIRD_PARTY_NOTICES.md"), join(notices, "Third-party notices.md"));
 /** Находит arm64 libvips пакет внутри pnpm virtual store, где он установлен как транзитивная sharp dependency. */
 const sharpLibvipsStoreEntry = (await readdir(join(runtime, "node_modules/.pnpm"))).find(
+  /** Выбирает arm64 пакет libvips из виртуального store pnpm. */
   (entry) => entry.startsWith("@img+sharp-libvips-darwin-arm64@"),
 );
 if (!sharpLibvipsStoreEntry) throw new Error("Runtime package не содержит arm64 sharp-libvips dependency");
+/** Полный путь к runtime-пакету arm64 libvips. */
 const sharpLibvipsPackage = join(runtime, "node_modules/.pnpm", sharpLibvipsStoreEntry, "node_modules/@img/sharp-libvips-darwin-arm64");
 await copyFile(join(sharpLibvipsPackage, "README.md"), join(notices, "sharp-libvips README.md"));
 await copyFile(join(sharpLibvipsPackage, "versions.json"), join(notices, "sharp-libvips versions.json"));
@@ -196,10 +245,12 @@ const dmgName = `Ebb-Style-DNA-${packageJson.version}-macos-arm64.dmg`;
 /** Полный путь к образу установки. */
 const dmgPath = join(output, dmgName);
 run("hdiutil", ["create", "-volname", "Ebb Style DNA", "-srcfolder", dmgRoot, "-ov", "-format", "UDZO", dmgPath]);
+/** Временная точка монтирования собранного DMG для проверки содержимого. */
 const verifyMount = join(output, "dmg-verify");
 await mkdir(verifyMount, { recursive: true });
 run("hdiutil", ["attach", "-readonly", "-nobrowse", "-mountpoint", verifyMount, dmgPath]);
 try {
+  /** Копия приложения, смонтированная непосредственно из итогового DMG. */
   const mountedApp = join(verifyMount, "Ebb Style DNA.app");
   run("codesign", ["--verify", "--deep", "--strict", "--verbose=2", mountedApp]);
   verifyMinimumSystem(mountedApp);

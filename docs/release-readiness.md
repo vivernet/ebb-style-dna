@@ -40,7 +40,7 @@
 | GitHub обязательные checks и rulesets | workflow целится в arm64 `macos-26`; API приватного репозитория не разрешил прочитать branch protection/rulesets (403), поэтому обязательный статус не подтверждён |
 | Stage 3 независимое ревью реализации | `PASS` для текущего manifest `7f0c4e9549cd14650aed4430d65792708bbd5b00f6adbfdd9ca4d2abf8e34fce`; проверены исправления переносимости runtime, ad-hoc seal app внутри DMG и приведённые результаты Mac-сборки |
 | PR и GitHub CI | draft PR [#13](https://github.com/vivernet/ebb-style-dna/pull/13), ветка `plan-14`; CI run #103 прошёл на SHA `83357d2aa9f07a0cd5d12779807531cdd118a14d` (arm64 macOS 26, verify, app/DMG build и metadata). После фиксации этого обновления нужен новый CI на новом SHA |
-| Codex Code Review на PR SHA | для SHA `98631b64bc033c36d86149f4af29b65992fe5632` найден P2: Blender pilot scripts отсутствуют в standalone bundle и берутся относительно CWD. Исправление внесено в следующий commit; повторные Stage 3, CI и Codex Review потребуются на новом SHA |
+| Codex Code Review на PR SHA | для SHA `98631b64bc033c36d86149f4af29b65992fe5632` найден P2: Blender pilot scripts отсутствовали в standalone bundle; на SHA `98125c1b16d7cfec2ec3b13e83aa26c76308212e` найден P1: JSDoc упаковщика был английским, а `check:jsdoc` не проверял `.mjs`. Оба исправления внесены; повторные Stage 3, CI и Codex Review потребуются на новом SHA |
 
 Финальные `pnpm verify` и `pnpm package:macos` прошли на Apple Silicon Mac (macOS 26.5.2) с Node.js 24.22.3 и pnpm 11.25.0 после обновления deployment minimum и исправления sealing. Из финального DMG app установлен и запущен на том же Mac с изолированным временным home; health вернул 200 и штатный quit остановил bundled Node. PR #13 создан. CI run #103 завершился успешно на SHA `83357d2aa9f07a0cd5d12779807531cdd118a14d`; после этого обновления сводки новый SHA потребует нового запуска CI. Запрос Codex review опубликован в PR и ожидает ответа.
 
@@ -49,7 +49,7 @@
 ## Оставшиеся обязательные шаги
 
 1. Закрыть оставшийся acceptance: реальный браузерный download/quarantine и пользовательское `Open Anyway`; полный UI click-through; проверка безопасного CLI/HTTP отказа без запуска внешнего запроса. Backup/restore и MCP agent flow уже пройдены на synthetic данных.
-2. Повторно проверить исправление Blender pilot packaging независимым Stage 3 reviewer, затем дождаться обязательного macOS CI и Codex Code Review для нового PR SHA.
+2. Повторно проверить исправления Blender pilot packaging и JSDoc независимым Stage 3 reviewer, затем дождаться обязательного macOS CI и Codex Code Review для нового PR SHA.
 3. До публикации решить, как исключить из публичных веток исторические commit metadata со вторым email: релизный squash с предоставленным автором или отдельное разрешение публиковать всю историю. GitHub API не дал прочитать branch protection (`403`); для rulesets на private repo GitHub отвечает, что нужна платная функция или public visibility.
 4. После допуска перенести проверенный снимок в `master`, назначить `master` веткой по умолчанию, сделать репозиторий публичным и выпустить GitHub Release `v0.9.0` с исходниками, DMG и checksum.
 

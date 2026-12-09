@@ -79,4 +79,6 @@
 
 ## Pull request Code Review
 
-PR #13 Codex Code Review для SHA `98631b64bc033c36d86149f4af29b65992fe5632` завершился с одним замечанием P2: standalone package не содержал `scripts/blender/build_static_pilot.py` и `build_animated_pilot.py`, а 3D pilot modules рассчитывали их относительно текущего каталога. Исправление добавляет оба скрипта в bundle и разрешает стандартные пути относительно установленного JS-модуля; source-code review и macOS packaging/CI для исправленного снимка ожидаются.
+PR #13 Codex Code Review для SHA `98631b64bc033c36d86149f4af29b65992fe5632` завершился с замечанием P2: standalone package не содержал `scripts/blender/build_static_pilot.py` и `build_animated_pilot.py`, а 3D pilot modules рассчитывали их относительно текущего каталога. Исправление добавляет оба скрипта в bundle и разрешает стандартные пути относительно `import.meta.url`.
+
+Повторный PR #13 Codex Code Review для SHA `98125c1b16d7cfec2ec3b13e83aa26c76308212e` сообщил P1: `scripts/package-macos.mjs` нарушал правило русскоязычного JSDoc, а автоматическая проверка обходила этот `.mjs` файл. Документация упаковщика переведена и дополнена; `check:jsdoc` теперь проверяет все объявления внутри упаковщика. Новый полный Stage 3, macOS CI и PR Code Review запускаются на следующем SHA.
