@@ -39,16 +39,17 @@
 | Gatekeeper после загрузки реального unsigned файла | не пройден: проверены валидность подписи bundle и `spctl` rejection без Developer ID/notarization; скачивание из браузера и ручной per-app `Open Anyway` остаются непроверенными. Инструкция есть в README и DMG |
 | GitHub обязательные checks и rulesets | workflow целится в arm64 `macos-26`; API приватного репозитория не разрешил прочитать branch protection/rulesets (403), поэтому обязательный статус не подтверждён |
 | Stage 3 независимое ревью реализации | `PASS` для текущего manifest `7f0c4e9549cd14650aed4430d65792708bbd5b00f6adbfdd9ca4d2abf8e34fce`; проверены исправления переносимости runtime, ad-hoc seal app внутри DMG и приведённые результаты Mac-сборки |
-| Обязательный GitHub CI и Codex Code Review на release PR SHA | ожидают PR; коммита и PR пока нет |
+| PR и GitHub CI | draft PR [#13](https://github.com/vivernet/ebb-style-dna/pull/13), ветка `plan-14`; CI run #103 прошёл на SHA `83357d2aa9f07a0cd5d12779807531cdd118a14d` (arm64 macOS 26, verify, app/DMG build и metadata). После фиксации этого обновления нужен новый CI на новом SHA |
+| Codex Code Review на PR SHA | запрос `@codex review` отправлен для SHA `83357d2aa9f07a0cd5d12779807531cdd118a14d`; ответ ожидается, после последующего коммита потребуется review актуального SHA |
 
-Финальные `pnpm verify` и `pnpm package:macos` прошли на Apple Silicon Mac (macOS 26.5.2) с Node.js 24.22.3 и pnpm 11.25.0 после обновления deployment minimum и исправления sealing. Из финального DMG app установлен и запущен на том же Mac с изолированным временным home; health вернул 200 и штатный quit остановил bundled Node. Runner `macos-26` arm64 доступен, но CI на PR SHA ещё не выполнялся.
+Финальные `pnpm verify` и `pnpm package:macos` прошли на Apple Silicon Mac (macOS 26.5.2) с Node.js 24.22.3 и pnpm 11.25.0 после обновления deployment minimum и исправления sealing. Из финального DMG app установлен и запущен на том же Mac с изолированным временным home; health вернул 200 и штатный quit остановил bundled Node. PR #13 создан. CI run #103 завершился успешно на SHA `83357d2aa9f07a0cd5d12779807531cdd118a14d`; после этого обновления сводки новый SHA потребует нового запуска CI. Запрос Codex review опубликован в PR и ожидает ответа.
 
 Изменённый app из финального DMG установлен и запущен на macOS 26.5.2 с изолированным временным home, чтобы приёмка не читала и не меняла пользовательский каталог Application Support. Core UI/browser flow, локальный server health/quit, backup/restore synthetic базы и MCP agent flow пройдены. В тесте OpenAI использовался бы синтетический env key; автоматический review заблокировал live HTTP execution path как потенциальный внешний вызов. Реальный OpenAI запрос не выполнялся; credential consent/CLI/HTTP refusal покрываются unit tests и кодом. Полный визуальный UI click-through, загрузка quarantined DMG и ручное Gatekeeper-разрешение не подтверждены.
 
 ## Оставшиеся обязательные шаги
 
 1. Закрыть оставшийся acceptance: реальный браузерный download/quarantine и пользовательское `Open Anyway`; полный UI click-through; проверка безопасного CLI/HTTP отказа без запуска внешнего запроса. Backup/restore и MCP agent flow уже пройдены на synthetic данных.
-2. Создать PR и дождаться обязательного macOS CI и Codex Code Review на точном SHA этого снимка.
+2. Дождаться завершения обязательного macOS CI и Codex Code Review для текущего PR SHA; после каждого нового commit дождаться новых статусов.
 3. До публикации решить, как исключить из публичных веток исторические commit metadata со вторым email: релизный squash с предоставленным автором или отдельное разрешение публиковать всю историю. GitHub API не дал прочитать branch protection (`403`); для rulesets на private repo GitHub отвечает, что нужна платная функция или public visibility.
 4. После допуска перенести проверенный снимок в `master`, назначить `master` веткой по умолчанию, сделать репозиторий публичным и выпустить GitHub Release `v0.9.0` с исходниками, DMG и checksum.
 
