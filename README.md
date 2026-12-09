@@ -17,7 +17,7 @@ mise install --locked
 mise exec -- pnpm install --frozen-lockfile
 mise exec -- pnpm verify
 mise exec -- pnpm build
-node dist/cli.js serve --data-dir ./ebb-data --port 4173
+mise exec -- node dist/cli.js serve --data-dir ./ebb-data --port 4173
 ```
 
 Откройте в браузере локальный адрес, который напечатает команда `serve`. Рабочие данные сохраняются в `./ebb-data`.
@@ -35,9 +35,9 @@ node dist/cli.js serve --data-dir ./ebb-data --port 4173
 Для проверки паспорта и сборки пакета из примера:
 
 ```sh
-node dist/cli.js validate examples/matte-enamel/passport-and-briefs.json
-node dist/cli.js describe examples/matte-enamel/passport-and-briefs.json
-node dist/cli.js handoff examples/matte-enamel/passport-and-briefs.json sound
+mise exec -- node dist/cli.js validate examples/matte-enamel/passport-and-briefs.json
+mise exec -- node dist/cli.js describe examples/matte-enamel/passport-and-briefs.json
+mise exec -- node dist/cli.js handoff examples/matte-enamel/passport-and-briefs.json sound
 ```
 
 Подробности: [паспорт стиля](openspec/specs/style-passport/spec.md), [локальный редактор](docs/local-editor.md), [передача стиля](openspec/specs/style-handoff/spec.md), [проверка ассетов](openspec/specs/asset-review/spec.md).
