@@ -440,9 +440,9 @@ const isSameLocalOrigin = (request: IncomingMessage, token: string, port: number
 /** Требует точный loopback Host, обязательный same-origin Origin и токен. */
 const isStrictLocalOrigin = (request: IncomingMessage, token: string, port: number): boolean => {
   /** Host браузерного запроса должен указывать на ожидаемый loopback-порт. */
-  const host = request.headers.host;
-  return (host === `127.0.0.1:${port}` || host === `localhost:${port}`)
-    && request.headers.origin === `http://${host}`
+  const credentialsHost = request.headers.host;
+  return (credentialsHost === `127.0.0.1:${port}` || credentialsHost === `localhost:${port}`)
+    && request.headers.origin === `http://${credentialsHost}`
     && request.headers["x-ebb-token"] === token;
 };
 

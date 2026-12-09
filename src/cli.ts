@@ -195,6 +195,7 @@ async function main(args: string[]): Promise<void> {
         async (store, dataDirectory) => {
         const attempt = store.getExecutionAttempt(attemptId);
         if (!attempt) throw new Error("Попытка не найдена");
+        /** Ключ берётся из настроенного хранилища перед запуском попытки. */
         const apiKey = (await openAiCredentials.resolve(false)).key;
         process.stdout.write(`${JSON.stringify(await runOpenAiAttempt(store, dataDirectory, attempt, apiKey), null, 2)}\n`);
         });

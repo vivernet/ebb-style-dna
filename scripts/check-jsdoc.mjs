@@ -63,6 +63,21 @@ export function hasRussianJSDoc(source, checkLocalVariables = false) {
   return errors;
 }
 
+/** Проверяет русскоязычный JSDoc у всех точных локальных объявлений, переданных для контроля. */
+function missingJSDocForDeclarations(source, declarationText) {
+  const sourceFile = ts.createSourceFile("source.ts", source, ts.ScriptTarget.Latest, true);
+  const matches = [];
+  const visit = (node) => {
+    if (ts.isVariableStatement(node) && node.getText(sourceFile).startsWith(declarationText)) {
+      matches.push(ts.getJSDocCommentsAndTags(node)
+        .some((doc) => /[А-Яа-яЁё]/u.test(doc.getText(sourceFile))));
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sourceFile);
+  return matches.length === 0 || matches.some((isDocumented) => !isDocumented);
+}
+
 /** Завершает проверку с ненулевым кодом при неполной документации. */
 async function main() {
   const files = await findSources("src");
@@ -96,6 +111,26 @@ async function main() {
       /** Добавляет путь исходника к сообщению о недокументированном объявлении. */
       (error) => `${sourcePath}: ${error}`,
     ));
+  }
+  /** Новые локальные объявления Plan-14 контролируются без устаревших локалов остальных модулей. */
+  const requiredLocalDeclarations = [
+    ["src/editor-service.ts", "const credentialsHost = request.headers.host;"],
+    ["src/editor-service.ts", "const credentials = options.credentials ?? openAiCredentials;"],
+    ["src/editor-service.ts", "let environmentKeyConsent = false;"],
+    ["src/editor-service.ts", "const action = url.pathname.slice(\"/api/credentials/\".length);"],
+    ["src/editor-service.ts", "const body = await readJsonBody(request, 8192)"],
+    ["src/editor-service.ts", "const body = await readJsonBody(request, 1024)"],
+    ["src/editor-service.ts", "const status = await credentials.status();"],
+    ["src/editor-service.ts", "const apiKey = (await credentials.resolve(environmentKeyConsent)).key;"],
+    ["src/editor-service.ts", "const openAiApiKey = body.mode === \"openai\"\n            ? (await credentials.resolve(environmentKeyConsent)).key\n            : undefined;"],
+    ["src/cli.ts", "const apiKey = (await openAiCredentials.resolve(false)).key;"],
+  ];
+  for (const [sourcePath, declarationText] of requiredLocalDeclarations) {
+    /** Исходник проверяемого локального объявления. */
+    const source = await readFile(sourcePath, "utf8");
+    if (missingJSDocForDeclarations(source, declarationText)) {
+      errors.push(`${sourcePath}: локальное объявление ${declarationText.split("\\n", 1)[0]} отсутствует или не содержит русскоязычный JSDoc`);
+    }
   }
   if (errors.length) {
     process.stderr.write(`${errors.join("\n")}\n`);
