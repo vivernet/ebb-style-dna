@@ -53,10 +53,13 @@ const runKeychainOperation = async (
   operation: KeychainOperation,
   input?: string,
 ): Promise<string | undefined> => {
+  /** Путь к Swift helper из переменной окружения установленного приложения. */
   const executable = helperPath();
   if (!executable) throw new Error("Keychain доступен только в установленном macOS приложении");
   return await new Promise<string | undefined>(/** Управляет helper-процессом и завершает операцию по его статусу. */ (resolvePromise, reject) => {
+    /** Дочерний процесс Keychain helper без ключа в argv или окружении. */
     const child = spawn(executable, ["--keychain", operation], { stdio: ["pipe", "pipe", "ignore"] });
+    /** Буферы stdout helper, используемые только для результата чтения ключа. */
     const output: Buffer[] = [];
     child.stdout.on("data", /** Накапливает значение read, если helper вернул сохранённый ключ. */ (chunk: Buffer) => output.push(chunk));
     child.once("error", /** Скрывает детали окружения и отклоняет запуск helper. */ () => reject(new Error("Не удалось запустить системный Keychain helper")));
@@ -69,6 +72,7 @@ const runKeychainOperation = async (
         reject(new Error(`Операция Keychain завершилась с кодом ${String(code)}`));
         return;
       }
+      /** Строковое значение, возвращённое helper после успешного чтения. */
       const value = Buffer.concat(output).toString("utf8").replace(/\r?\n$/u, "");
       resolvePromise(value || undefined);
     });
@@ -104,9 +108,11 @@ export const createOpenAiCredentialManager = (
   /** Разрешает Keychain приоритетно, а env только после явного согласия текущего процесса. */
   resolve: async function resolveCredential(allowEnvironmentKey) {
     if (await store.available()) {
+      /** Значение, уже сохранённое в Keychain. */
       const stored = await store.read();
       if (stored) return { key: stored, source: "keychain" };
     }
+    /** Env key из процесса, доступный только после явного согласия. */
     const environmentKey = readEnvironmentKey();
     if (environmentKey) {
       if (!allowEnvironmentKey) throw new Error("environment-key-consent-required");
@@ -126,6 +132,7 @@ export const systemOpenAiKeyStore: OpenAiKeyStore = {
   delete: async function deleteKeychainValue() { await runKeychainOperation("delete"); },
   /** Проверяет путь helper и исполнимость файла без отправки секрета. */
   available: async function isKeychainHelperAvailable() {
+    /** Путь к Keychain helper из конфигурации установленного app bundle. */
     const executable = helperPath();
     if (!executable) return false;
     try { await access(executable, constants.X_OK); return true; } catch { return false; }
