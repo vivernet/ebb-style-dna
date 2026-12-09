@@ -111,6 +111,29 @@ function missingJSDocInTestBody(source, testTitle) {
   return hasRussianJSDoc(source.slice(testBody.getFullStart(), testBody.end), true);
 }
 
+/** Проверяет русскоязычные комментарии перед локальными Swift bindings и closure в app launcher. */
+function missingSwiftJSDoc(source) {
+  /** Строки Swift launcher, используемые для проверки расположения комментариев. */
+  const lines = source.split(/\r?\n/u);
+  /** Ошибки, найденные в объявлениях и closure без русского пояснения. */
+  const errors = [];
+  /** Проверяет небольшой блок над объявлением или closure на русскоязычный комментарий. */
+  const hasDocBefore = (lineIndex) => /\/\*\*[\s\S]*?[А-Яа-яЁё]|\/\/\/[^\n]*[А-Яа-яЁё]/u.test(lines.slice(Math.max(0, lineIndex - 4), lineIndex).join("\n"));
+  for (let index = 0; index < lines.length; index += 1) {
+    /** Текущая строка проверяемого Swift исходника. */
+    const line = lines[index];
+    /** Binding declaration, включая привязки if/guard let внутри условия. */
+    const isBinding = /^\s*(?:(?:private|public|internal|fileprivate|static|weak|unowned|class|lazy|final|override)\s+)*(?:let|var)\s+[A-Za-z_]|^\s*(?:guard|if)\b.*\blet\s+[A-Za-z_]/u.test(line);
+    /** Closure literal в присваивании или вызове API, исключая блоки control-flow и методы. */
+    const isClosure = !/^\s*(?:func|struct|class|enum|extension|protocol|if|else|guard|switch|do|catch)\b/u.test(line)
+      && /(?:=|\))\s*\{(?:\s*\[[^\]]+\])?/u.test(line);
+    if ((isBinding || isClosure) && !hasDocBefore(index)) {
+      errors.push(`строка ${index + 1}: объявление Swift или closure без русского JSDoc`);
+    }
+  }
+  return errors;
+}
+
 /** Завершает проверку с ненулевым кодом при неполной документации. */
 async function main() {
   const files = await findSources("src");
@@ -179,12 +202,18 @@ async function main() {
       (error) => `${sourcePath}: ${error}`,
     ));
   }
+  /** Проверяет внутренние объявления и closure в нативном launcher отдельно от TypeScript. */
+  const swiftSource = await readFile("macos/AppLauncher.swift", "utf8");
+  errors.push(...missingSwiftJSDoc(swiftSource).map(
+    /** Добавляет путь Swift файла к локальной документационной ошибке. */
+    (error) => `macos/AppLauncher.swift: ${error}`,
+  ));
   /** Исходник checker-модуля для строгой проверки новых внутренних реализаций. */
   const checkerSource = await readFile(new URL(import.meta.url), "utf8");
   /** AST модуля checker для выбора новой функции точечной проверки. */
   const checkerSourceFile = ts.createSourceFile("check-jsdoc.mjs", checkerSource, ts.ScriptTarget.Latest, true);
   /** Helper-ы checker-модуля, локальные объявления которых проверяются самопроверкой. */
-  const checkerFunctionNames = ["missingJSDocForDeclarations", "missingJSDocInTestBody"];
+  const checkerFunctionNames = ["missingJSDocForDeclarations", "missingJSDocInTestBody", "missingSwiftJSDoc"];
   for (const functionName of checkerFunctionNames) {
     /** Объявление helper по имени, для которого включена самопроверка. */
     const checkerFunction = checkerSourceFile.statements.find(
