@@ -99,6 +99,36 @@ afterEach(async () => {
 });
 
 describe("HTTP протокол локального анимационного сервера", () => {
+  /** Проверяет module-relative разрешение Three.js вне каталога checkout. */
+  it("использует Three.js из runtime даже если пакет данных лежит отдельно",
+    /** Запускает сервер на временном пакете без передачи threeRoot. */
+    async () => {
+      /** Каталог synthetic Plan-8 пакета, отделённый от репозитория. */
+      const root = await mkdtemp(join(tmpdir(), "ebb-plan12-three-runtime-"));
+      temporaryRoots.push(root);
+      /** Путь к минимальному манифесту анимации. */
+      const manifestPath = join(root, "manifest.json");
+      await writeFile(manifestPath, "{\"schemaVersion\":\"1.0\"}\n");
+      /** Рабочая папка теста до переключения в каталог без зависимостей. */
+      const originalWorkingDirectory = process.cwd();
+      process.chdir(root);
+      try {
+        /** Сервер должен найти Three.js относительно runtime, не в cwd. */
+        const server = await startAnimated3dServer({ rootDirectory: root, port: 0 });
+        try {
+          /** Ответ с модулем Three.js, который нужен браузерному стенду. */
+          const response = await send(server.port, "/vendor/three/build/three.module.js");
+          expect(response.status).toBe(200);
+          expect(response.body).toContain("THREE");
+        } finally {
+          await server.close();
+        }
+      } finally {
+        process.chdir(originalWorkingDirectory);
+      }
+    },
+  );
+
   /** Проверяет маршрутизацию, handshake, отклонения и неизменность файлов до успешной записи. */
   it("защищает все маршруты и сохраняет только серверно подтверждённый отчёт", async () => {
     const root = await mkdtemp(join(tmpdir(), "ebb-plan12-server-routes-"));

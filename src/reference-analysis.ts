@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { lstat, mkdir, mkdtemp, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { validateAnalysisRecord } from "./operations.js";
 import {
@@ -318,7 +319,14 @@ const loadFixtureObservations = async (
   catalog: ReferenceCatalog,
   projectRoot: string,
 ): Promise<z.infer<typeof visualAnalysisResponseSchema>> => {
-  const fixturePath = resolve(projectRoot, "examples/plan-2/visual-observations.json");
+  /** Fixture из checkout либо его копия внутри автономного runtime bundle. */
+  let fixturePath = resolve(projectRoot, "examples/plan-2/visual-observations.json");
+  try {
+    await lstat(fixturePath);
+  } catch (error) {
+    if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) throw error;
+    fixturePath = fileURLToPath(new URL("../examples/plan-2/visual-observations.json", import.meta.url));
+  }
   const fixture = z.object({
     /** Версия заранее проверенного синтетического ответа. */
     analyzerVersion: z.string().min(1),

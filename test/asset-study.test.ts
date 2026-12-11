@@ -170,6 +170,11 @@ describe("слепое исследование ассетов", () => {
         const html = await page.text();
         const token = html.match(/const token="([^"]+)"/u)?.[1];
         const headers = { "x-ebb-token": token as string, origin: baseUrl, "content-type": "application/json" };
+        /** Согласие на синтетический ключ для тестового запроса сверки. */
+        const consent = await fetch(`${baseUrl}/api/credentials/environment-consent`, {
+          method: "POST", headers, body: JSON.stringify({ confirm: true }),
+        });
+        expect(consent.status).toBe(200);
         const response = await fetch(`${baseUrl}/api/studies/${study.id}/reconcile/${slot.blindId}`, {
           method: "POST", headers, body: "{}",
         });

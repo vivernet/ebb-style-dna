@@ -6,16 +6,30 @@ on:
 
 jobs:
   verify:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-latest, ubuntu-latest]
-    runs-on: ${{ matrix.os }}
+    runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
+      - name: Require Apple Silicon runner
+        run: test "$(uname -m)" = "arm64"
+      - name: Require supported macOS baseline
+        run: python3 -c 'import subprocess,sys; v=tuple(map(int,subprocess.check_output(["sw_vers","-productVersion"],text=True).strip().split("."))); sys.exit(v < (26,5,2))'
       - uses: jdx/mise-action@v5
         with:
           version: 2026.12.3
           cache: false
       - run: pnpm install --frozen-lockfile
       - run: pnpm verify
+      - name: Confirm Node.js architecture
+        run: node -e 'if (process.platform !== "darwin" || process.arch !== "arm64") process.exit(1)'
+      - run: pnpm package:macos
+      - name: Verify app minimum OS and architecture
+        run: |
+          app="release/Ebb Style DNA.app"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' "$app/Contents/Info.plist")" = "26.5.2"
+          xcrun vtool -show-build "$app/Contents/MacOS/EbbStyleDNA" | grep -Eq 'minos[[:space:]]+26\.5\.2'
+          test "$(lipo -archs "$app/Contents/MacOS/EbbStyleDNA")" = "arm64"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ebb-style-dna-macos-arm64-${{ github.sha }}
+          path: release/Ebb-Style-DNA-0.9.0-macos-arm64.dmg*
+          if-no-files-found: error

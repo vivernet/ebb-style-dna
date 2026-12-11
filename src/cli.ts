@@ -15,6 +15,7 @@ import { createAnimatedPilot, validateAnimatedVariantManifest } from "./animated
 import { startAnimated3dServer } from "./animated-3d-server.js";
 import { createDataBackup, restoreDataBackup } from "./data-backup.js";
 import { acquireDataDirectoryLock } from "./data-directory-lock.js";
+import { openAiCredentials } from "./openai-credentials.js";
 
 /** Извлекает значения и переключатели из аргументов вложенной команды. */
 const parseOptions = (args: string[]): Map<string, string | true> => {
@@ -194,7 +195,9 @@ async function main(args: string[]): Promise<void> {
         async (store, dataDirectory) => {
         const attempt = store.getExecutionAttempt(attemptId);
         if (!attempt) throw new Error("Попытка не найдена");
-        process.stdout.write(`${JSON.stringify(await runOpenAiAttempt(store, dataDirectory, attempt), null, 2)}\n`);
+        /** Ключ берётся из настроенного хранилища перед запуском попытки. */
+        const apiKey = (await openAiCredentials.resolve(false)).key;
+        process.stdout.write(`${JSON.stringify(await runOpenAiAttempt(store, dataDirectory, attempt, apiKey), null, 2)}\n`);
         });
       return;
     }
@@ -226,7 +229,7 @@ async function main(args: string[]): Promise<void> {
     if (unknownOption) throw new Error(`Неизвестный параметр: ${unknownOption}`);
     const portText = options.get("--port");
     const port = portText === undefined ? 4173 : Number(optionText(options, "--port"));
-    if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("Порт должен быть целым числом от 1 до 65535");
+    if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error("Порт должен быть целым числом от 0 до 65535");
     const dataDirectory = options.has("--data-dir")
       ? resolve(optionText(options, "--data-dir"))
       : resolve(process.cwd(), ".ebb-style-dna/editor");

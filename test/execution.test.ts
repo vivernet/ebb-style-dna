@@ -130,7 +130,7 @@ describe("очередь исполнения plan-4", () => {
       vi.stubGlobal("fetch", async () => new Response(JSON.stringify({
         id: "resp_synthetic", output: [{ type: "image_generation_call", result: "bm90LWEtcG5n" }],
       }), { status: 200, headers: { "content-type": "application/json" } }));
-      await expect(runOpenAiAttempt(store, dataDirectory, attempt)).rejects.toThrow();
+      await expect(runOpenAiAttempt(store, dataDirectory, attempt, "synthetic-test-key")).rejects.toThrow();
       const stored = store.getExecutionAttempt(attempt.attemptId);
       expect(stored?.status).toBe("failed");
       expect(stored?.providerResponseId).toBe("resp_synthetic");
@@ -164,7 +164,7 @@ describe("очередь исполнения plan-4", () => {
       vi.stubGlobal("fetch", async () => new Response(JSON.stringify({
         id: "resp_reconcile", status: "completed", output: [{ type: "image_generation_call", result: "bm90LWEtcG5n" }],
       }), { status: 200, headers: { "content-type": "application/json" } }));
-      await expect(reconcileOpenAiAttempt(store, dataDirectory, store.getExecutionAttempt(attempt.attemptId)!)).rejects.toThrow();
+      await expect(reconcileOpenAiAttempt(store, dataDirectory, store.getExecutionAttempt(attempt.attemptId)!, "synthetic-test-key")).rejects.toThrow();
       const stored = store.getExecutionAttempt(attempt.attemptId);
       expect(stored?.status).toBe("failed");
       expect(stored?.providerResponseId).toBe("resp_reconcile");

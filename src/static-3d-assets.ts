@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { spawn } from "node:child_process";
 import { copyFile, lstat, mkdir, readFile, readdir, realpath, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
+import { fileURLToPath } from "node:url";
 import { inspectRaster, validateRaster, type RasterMetrics } from "./image-assets.js";
 import { createHandoff } from "./operations.js";
 import { model3dProfileSchema, stylePassportSchema, type Model3dProfile, type StylePassport } from "./style.js";
@@ -1129,7 +1130,9 @@ export const createStaticPilot = async (
   await rm(blenderReportPath, { force: true });
   await runBlender(
     options.blenderExecutable ?? "blender",
-    resolve(options.blenderScript ?? "scripts/blender/build_static_pilot.py"),
+    options.blenderScript
+      ? resolve(options.blenderScript)
+      : fileURLToPath(new URL("../scripts/blender/build_static_pilot.py", import.meta.url)),
     inputPackagePath,
     root,
   );
