@@ -160,6 +160,7 @@ async function main() {
     "scripts/check-runtime-licenses.mjs",
     "src/openai-credentials.ts",
     "test/editor-credentials.test.ts",
+    "test/editor-briefs.test.ts",
   ];
   for (const sourcePath of sourcesWithLocalJSDoc) {
     /** Исходник, проходящий тот же языковой JSDoc-контроль, что TypeScript. */

@@ -25,6 +25,7 @@ export const editorPage = (token: string): string => `<!doctype html>
       <label>Название<input id="newTitle" placeholder="Мой стиль"></label>
       <label>Категория<select id="newCategory"><option value="symbol">Символ</option><option value="character">Персонаж</option><option value="environment">Окружение</option><option value="ui">Интерфейс</option></select></label>
       <button class="primary" id="createStyle">Создать пустой паспорт</button>
+      <h3>Импорт паспорта</h3><label>JSON-паспорт (до 1 МиБ)<input id="passportFile" type="file" accept=".json,application/json"></label><button id="importPassport">Импортировать паспорт</button>
     </section>
     <section><h2>Импортированные изображения</h2><div id="catalogs" class="muted">Каталоги не найдены</div>
       <label>Анализ<select id="analysisMode"><option value="local">Локальные измерения</option><option value="fixture">Синтетический анализатор plan-2</option><option value="http">Внешний анализатор HTTP</option></select></label>
@@ -52,6 +53,10 @@ let baseRevision = null;
 let baseVersion = null;
 /** Неизменяемый снимок паспорта, который редактирует пользователь. */
 let basePassport = null;
+/** Паспорт, фактически отображённый в форме, включая предложенный конфликтный вариант. */
+let formPassport = null;
+/** ID конфликта, загруженного в форму для явного объединения. */
+let editingConflictId = null;
 /** Текущие редакции, задания и конфликты открытого стиля. */
 let currentDetail = null;
 /** Возвращает DOM-элемент по ID интерфейса. @param {string} id Идентификатор элемента. @returns {HTMLElement} Найденный элемент. */
@@ -145,6 +150,7 @@ function escapeHtml(value) { return String(value).replace(/[&<>"']/g,
 
 /** Открывает выбранную редакцию, задания и неразрешённые изменения. */
 async function openStyle(styleId,revision=null) {
+  editingConflictId=null;
   active=styleId; currentDetail=await api('/api/styles/'+encodeURIComponent(styleId));
   /** Запрошенный снимок редакции или самая новая редакция. */
   const selected=revision ? currentDetail.revisions.find(
@@ -163,10 +169,14 @@ function renderEditor(record,detail) {
   $('welcome').classList.add('hide'); $('editor').classList.remove('hide'); $('details').classList.remove('hide');
   /** Проверенная модель паспорта открытой редакции. */
   const passport=record.passport;
+  formPassport=structuredClone(passport);
   $('editor').innerHTML='<div class="row"><div><h2>'+escapeHtml(passport.styleId)+'</h2><span class="badge">Редакция '+record.revision+' · '+record.status+'</span></div><div><label>Редакция для сравнения<select id="compareRevision">'+detail.revisions.map(
     /** Формирует пункт списка сохранённых редакций. */
     item=>'<option value="'+item.revision+'">'+item.revision+' · '+item.status+'</option>',
-  ).join('')+'</select></label></div></div><h3>Правила</h3><div id="rules"></div><button id="addRule">Добавить правило</button><h3>Брифы</h3><div id="briefs"></div><div class="row"><button id="save" class="primary">Сохранить черновик</button><button id="approve">Утвердить редакцию</button><button id="exportJson">Экспорт JSON</button><button id="exportMarkdown">Экспорт Markdown</button></div><label>Операция <select id="executionOperation"><option value="generation">Генерация</option><option value="analysis">Анализ референсов</option><option value="edit">Правка исходника</option></select></label><label>Исходник для правки · ID<input id="executionSourceId"></label><label>Что изменить в исходнике<textarea id="executionEditInstruction" rows="3"></textarea></label><label><input id="confirmTransfer" type="checkbox"> Подтверждаю отправку изображений выбранному получателю</label><label>Исполнение <select id="executionMode"><option value="agent">Внешний агент</option><option value="openai">OpenAI Responses API</option></select></label><button id="createJob">Создать задание</button>';
+  ).join('')+'</select></label></div></div><h3>Правила</h3><div id="rules"></div><button id="addRule">Добавить правило</button><h3>Брифы</h3><div id="briefs"></div><button id="addBrief">Добавить бриф</button><div class="row"><button id="save" class="primary">Сохранить черновик</button><button id="approve">Утвердить редакцию</button><button id="exportJson">Экспорт JSON</button><button id="exportMarkdown">Экспорт Markdown</button></div><label>Бриф сохранённой редакции <select id="jobBrief">'+passport.briefs.map(
+    /** Предлагает для задания только брифы сохранённой редакции. */
+    brief=>'<option value="'+escapeHtml(brief.id)+'">'+escapeHtml(brief.id)+' · '+escapeHtml(brief.subject)+'</option>',
+  ).join('')+'</select></label><label>Операция <select id="executionOperation"><option value="generation">Генерация</option><option value="analysis">Анализ референсов</option><option value="edit">Правка исходника</option></select></label><label>Исходник для правки · ID<input id="executionSourceId"></label><label>Что изменить в исходнике<textarea id="executionEditInstruction" rows="3"></textarea></label><label><input id="confirmTransfer" type="checkbox"> Подтверждаю отправку изображений выбранному получателю</label><label>Исполнение <select id="executionMode"><option value="agent">Внешний агент</option><option value="openai">OpenAI Responses API</option></select></label><button id="createJob">Создать задание</button>';
   $('rules').innerHTML=passport.rules.map(
     /** Строит редактируемое правило вместе с основаниями. */
     (rule,index)=>ruleEditor(rule,index,record.analysis),
@@ -178,9 +188,13 @@ function renderEditor(record,detail) {
       ()=>button.closest('.rule').remove(),
   );
   $('briefs').innerHTML=passport.briefs.map(
-    /** Отображает краткие требования каждого брифа. */
-    brief=>'<div class="evidence"><strong>'+escapeHtml(brief.id)+'</strong> · '+escapeHtml(brief.category)+' · '+escapeHtml(brief.subject)+'<br>'+brief.profile.width+' × '+brief.profile.height+' · '+escapeHtml(brief.profile.format)+'<br><label><input type="checkbox" data-source-edit-brief="'+escapeHtml(brief.id)+'" '+(brief.sourceEditAllowed?'checked':'')+'> Разрешить передачу зарегистрированного исходника для правки</label></div>',
-  ).join('')||'<p class="unknown">Брифы не заданы.</p>';
+    /** Строит форму редактирования каждого сохранённого брифа. */
+    brief=>briefEditor(brief),
+  ).join('')||'<p class="unknown" data-no-briefs>Брифы не заданы.</p>';
+  connectBriefRemoval();
+  $('addBrief').onclick=
+    /** Добавляет новый бриф с уникальным устойчивым ID. */
+    ()=>addBrief();
   if(record.analysis?.observations) {
     /** Категории, упомянутые в брифах паспорта. */
     const categories=[...new Set(passport.briefs.map(
@@ -204,11 +218,17 @@ function renderEditor(record,detail) {
     /** Добавляет строку правила в текущую форму. */
     ()=>addRule();
   $('save').onclick=
-    /** Сохраняет правки правил текущей редакции. */
-    ()=>saveEditor();
+    /** Сохраняет правила и брифы либо показывает ошибку без потери формы. */
+    ()=>saveEditor().catch(
+      /** Отображает ошибку проверки брифа или сохранения. */
+      error=>message(error.message,true),
+    );
   $('approve').onclick=
-    /** Утверждает открытую редакцию. */
-    ()=>approve();
+    /** Утверждает открытую редакцию либо показывает отказ. */
+    ()=>approve().catch(
+      /** Отображает ошибку утверждения. */
+      error=>message(error.message,true),
+    );
   $('exportJson').onclick=
     /** Экспортирует JSON открытой редакции. */
     ()=>downloadExport('json',record.revision);
@@ -216,8 +236,11 @@ function renderEditor(record,detail) {
     /** Экспортирует читаемый Markdown открытой редакции. */
     ()=>downloadExport('md',record.revision);
   $('createJob').onclick=
-    /** Создаёт задание по первому брифу и выбранному каналу. */
-    ()=>createJob(record.revision,passport.briefs[0]?.id,$('executionMode').value,$('executionOperation').value);
+    /** Создаёт задание по выбранному сохранённому брифу и показывает ошибки. */
+    ()=>createJob(record.revision,$('jobBrief').value,$('executionMode').value,$('executionOperation').value).catch(
+      /** Отображает причину отказа создания задания. */
+      error=>message(error.message,true),
+    );
   $('compareRevision').onchange=
     /** Показывает разницу выбранной и открытой редакций. */
     ()=>compareRevision(Number($('compareRevision').value),record.revision);
@@ -352,6 +375,98 @@ function ruleEditor(rule,index,analysis) {
   ).join(''):analysis?'<div class="evidence">Основание не установлено для этого правила.</div>':'')+'<button data-remove="'+index+'">Удалить правило</button></div>';
 }
 
+/** Формирует безопасный выпадающий список значений с текущим выбором. */
+function briefOptions(values,selected) {
+  return values.map(
+    /** Экранирует значение пункта и отмечает сохранённый выбор. */
+    value=>'<option value="'+escapeHtml(value)+'" '+(value===selected?'selected':'')+'>'+escapeHtml(value)+'</option>',
+  ).join('');
+}
+
+/** Создаёт форму брифа, не показывая скрытые данные дополнительного 3D-профиля. */
+function briefEditor(brief) {
+  /** Сохранённый профиль изображения и необязательные SVG-поля. */
+  const profile=brief.profile;
+  return '<div class="evidence brief" data-brief-original="'+escapeHtml(brief.id)+'"><label>ID брифа<input data-brief-id readonly value="'+escapeHtml(brief.id)+'"></label>'+
+    '<label>Категория<select data-brief-category>'+briefOptions(['symbol','character','environment','ui'],brief.category)+'</select></label>'+
+    '<label>Объект<textarea data-brief-subject>'+escapeHtml(brief.subject)+'</textarea></label>'+
+    '<label>Формат<select data-brief-format>'+briefOptions(['PNG','WebP','SVG'],profile.format)+'</select></label>'+
+    '<label>Ширина<input data-brief-width type="number" min="1" step="1" value="'+escapeHtml(profile.width)+'"></label>'+
+    '<label>Высота<input data-brief-height type="number" min="1" step="1" value="'+escapeHtml(profile.height)+'"></label>'+
+    '<label>Фон<select data-brief-background>'+briefOptions(['transparent','opaque'],profile.background)+'</select></label>'+
+    '<label>Критерии<textarea data-brief-acceptance>'+escapeHtml(brief.acceptance||'')+'</textarea></label>'+
+    '<label>SVG viewBox<input data-brief-viewbox value="'+escapeHtml(profile.viewBox||'')+'"></label>'+
+    '<label>Обязательные SVG-группы через запятую<input data-brief-groups value="'+escapeHtml((profile.requiredGroups||[]).join(', '))+'"></label>'+
+    '<label>Начальная SVG-группа<input data-brief-default-group value="'+escapeHtml(profile.defaultVisibleGroup||'')+'"></label>'+
+    '<label><input type="checkbox" data-brief-source-edit '+(brief.sourceEditAllowed?'checked':'')+'> Разрешить передачу зарегистрированного исходника для правки</label><button data-remove-brief>Удалить бриф</button></div>';
+}
+
+/** Подключает удаление только к формам брифов. */
+function connectBriefRemoval() {
+  document.querySelectorAll('[data-remove-brief]').forEach(
+    /** Назначает кнопке удаление соответствующей строки формы. */
+    button=>button.onclick=
+      /** Удаляет бриф только из текущего несохранённого ввода. */
+      ()=>button.closest('.brief').remove(),
+  );
+}
+
+/** Добавляет новый локальный бриф с исходным PNG-профилем. */
+function addBrief() {
+  /** Контейнер брифов редактируемой формы. */
+  const root=$('briefs');
+  /** Элемент сообщения об отсутствии брифов, если он ещё виден. */
+  const placeholder=root.querySelector('[data-no-briefs]'); if(placeholder)placeholder.remove();
+  /** Новый бриф получает устойчивый уникальный ID до первого сохранения. */
+  const brief={id:'brief-'+crypto.randomUUID(),category:'symbol',subject:'',profile:{format:'PNG',width:512,height:512,background:'transparent'}};
+  root.insertAdjacentHTML('beforeend',briefEditor(brief)); connectBriefRemoval();
+}
+
+/** Собирает брифы из формы, сохраняя поля, отсутствующие в интерфейсе. */
+function collectBriefs() {
+  return [...document.querySelectorAll('#briefs .brief')].map(
+    /** Накладывает введённые поля на исходный снимок конкретного брифа. */
+    node=>{
+      /** Неподвижный ID связывает форму с исходным дополнительным профилем. */
+      const id=node.getAttribute('data-brief-original');
+      /** Сохранённый бриф, если строка не была добавлена в текущем вводе. */
+      const original=formPassport.briefs.find(
+        /** Находит исходный бриф с тем же устойчивым ID. */
+        item=>item.id===id,
+      );
+      /** Изменяемая копия профиля; скрытые поля сохраняются. */
+      const profile={...(original?.profile||{})};
+      profile.format=node.querySelector('[data-brief-format]').value;
+      profile.width=Number(node.querySelector('[data-brief-width]').value);
+      profile.height=Number(node.querySelector('[data-brief-height]').value);
+      profile.background=node.querySelector('[data-brief-background]').value;
+      if(!Number.isSafeInteger(profile.width)||profile.width<1||!Number.isSafeInteger(profile.height)||profile.height<1)throw new Error('Ширина и высота брифа должны быть положительными целыми числами');
+      delete profile.viewBox; delete profile.requiredGroups; delete profile.defaultVisibleGroup;
+      if(profile.format==='SVG') {
+        /** Необязательные значения SVG-профиля из редактируемой формы. */
+        const viewBox=node.querySelector('[data-brief-viewbox]').value.trim();
+        /** Список обязательных групп с удалением пустых элементов. */
+        const groups=node.querySelector('[data-brief-groups]').value.split(',').map(
+          /** Удаляет пробелы вокруг имени группы. */
+          value=>value.trim(),
+        ).filter(Boolean);
+        /** Начальная видимая SVG-группа, если задана. */
+        const defaultGroup=node.querySelector('[data-brief-default-group]').value.trim();
+        if(viewBox)profile.viewBox=viewBox;
+        if(groups.length||original?.profile?.requiredGroups!==undefined)profile.requiredGroups=groups;
+        if(defaultGroup)profile.defaultVisibleGroup=defaultGroup;
+      }
+      /** Собранная копия брифа сохраняет model3d и иные поддерживаемые поля. */
+      const result={...original,id,category:node.querySelector('[data-brief-category]').value,subject:node.querySelector('[data-brief-subject]').value,profile,sourceEditAllowed:node.querySelector('[data-brief-source-edit]').checked};
+      if(!result.subject.trim())throw new Error('Укажите объект в брифе');
+      /** Необязательные критерии не добавляются при пустом вводе. */
+      const acceptance=node.querySelector('[data-brief-acceptance]').value;
+      if(acceptance||original?.acceptance!==undefined)result.acceptance=acceptance; else delete result.acceptance;
+      return result;
+    },
+  );
+}
+
 /** Добавляет пустую форму нового правила. */
 function addRule() {
   /** Контейнер формы правил. */
@@ -382,12 +497,7 @@ async function saveEditor() {
     /** Собирает поля каждой формы правила в паспорт. */
     node=>({id:node.querySelector('[data-rule-id]').value.trim(),scope:node.querySelector('[data-rule-scope]').value,text:node.querySelector('[data-rule-text]').value.trim()}),
   );
-  /** Сохраняет отдельное разрешение брифа на передачу исходника. */
-  passport.briefs=passport.briefs.map(function storeSourceEditPermission(brief){
-    /** Checkbox разрешения, найденный по ID брифа. */
-    const control=document.querySelector('[data-source-edit-brief="'+CSS.escape(brief.id)+'"]');
-    return {...brief,sourceEditAllowed:Boolean(control&&control.checked)};
-  });
+  passport.briefs=collectBriefs();
   /** Результат сохранения или детектор конкурентного изменения. */
   const result=await api('/api/styles/'+encodeURIComponent(active),{method:'PUT',body:JSON.stringify({baseRevision,baseVersion,passport,basePassport})});
   if(result.kind==='conflict') { message('Обнаружен конфликт. Введённая правка сохранена как отдельный черновик; выберите сохранённое или объединённое значение ниже.',true); await openStyle(active); return; }
@@ -455,7 +565,7 @@ async function loadConflict(conflictId) {
   /** Последняя редакция, поверх которой пользователь разрешит конфликт. */
   const current=detail.revisions[0];
   if(!conflict||!current)throw new Error('Конфликт не найден');
-  currentDetail=detail; baseRevision=current.revision; baseVersion=current.version; renderEditor({...current,passport:conflict.proposed},detail);
+  currentDetail=detail; baseRevision=current.revision; baseVersion=current.version; renderEditor({...current,passport:conflict.proposed},detail); editingConflictId=conflictId;
   $('approve').disabled=true;
   message('Сейчас показана предложенная правка. Измените поля для ручного объединения, затем нажмите «Сохранить объединённую форму как новую редакцию» в панели конфликта.');
   $('save').disabled=true;
@@ -463,6 +573,7 @@ async function loadConflict(conflictId) {
 
 /** Сохраняет выбранный или объединённый вариант новой редакцией. */
 async function resolveConflict(conflictId) {
+  if(editingConflictId!==conflictId){message('Сначала откройте предложенную правку этого конфликта.',true);return;}
   /** Редакция и счётчик версии, показанные пользователю перед разрешением. */
   const current=currentDetail.revisions[0];
   /** База итогового паспорта до наложения конфликтующих правил. */
@@ -474,11 +585,11 @@ async function resolveConflict(conflictId) {
   );
   passport.rules=formRules;
   try {
+    passport.briefs=collectBriefs();
     await api('/api/styles/'+encodeURIComponent(active)+'/conflicts/'+encodeURIComponent(conflictId)+'/resolve',{method:'POST',body:JSON.stringify({passport,baseRevision:current.revision,baseVersion:current.version})});
     message('Конфликт разрешён новой редакцией; исходные черновики остались в истории.'); await refreshLibrary(); await openStyle(active);
   } catch(error) {
-    message(error.message+' Текущая версия обновлена; проверьте три снимка конфликта и повторите решение.',true);
-    await openStyle(active);
+    message(error.message+' Введённая форма сохранена на экране; проверьте конфликт перед повторным открытием.',true);
   }
 }
 
@@ -521,6 +632,25 @@ async function createStyle() {
   const result=await api('/api/styles',{method:'POST',body:JSON.stringify({styleId,title:$('newTitle').value.trim(),category:$('newCategory').value})});
   await refreshLibrary(); await openStyle(result.revision.styleId);
 }
+
+/** Импортирует выбранный JSON как новый стиль без отправки пути файла. */
+async function importPassport() {
+  /** Выбранный пользователем локальный файл, доступный браузеру. */
+  const file=$('passportFile').files[0];
+  if(!file)throw new Error('Выберите JSON-паспорт');
+  if(file.size>1024*1024)throw new Error('Размер паспорта не должен превышать 1 МиБ');
+  /** Созданная сервером черновая редакция проверенного паспорта. */
+  const result=await api('/api/styles/import',{method:'POST',body:await file.text()});
+  $('passportFile').value=''; await refreshLibrary(); await openStyle(result.revision.styleId);
+  message('Паспорт импортирован как черновик.');
+}
+
+$('importPassport').onclick=
+  /** Показывает ошибку импорта и оставляет выбранный файл нетронутым. */
+  ()=>importPassport().catch(
+    /** Передаёт пользователю безопасное сообщение сервера. */
+    error=>message(error.message,true),
+  );
 
 $('createStyle').onclick=
   /** Запускает создание паспорта и показывает диагностику формы. */

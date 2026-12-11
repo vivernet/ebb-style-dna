@@ -397,6 +397,8 @@ interface BrowserCatalog {
 
 /** Максимальный размер JSON запроса от формы редактора. */
 const MAX_BODY_BYTES = 2 * 1024 * 1024;
+/** Максимальное число байтов исходного JSON-паспорта при импорте. */
+const MAX_PASSPORT_IMPORT_BYTES = 1024 * 1024;
 /** Предел локального запроса, который может содержать явно разрешённые изображения. */
 const MAX_EXECUTION_BODY_BYTES = 32 * 1024 * 1024;
 
@@ -413,14 +415,17 @@ const redactLocalPaths = (message: string): string => message
 
 /** Читает ограниченное по размеру JSON тело запроса. */
 const readJsonBody = async (request: IncomingMessage, maxBytes = MAX_BODY_BYTES): Promise<unknown> => {
+  /** Буферы в пределах ограниченного размера тела. */
   const chunks: Buffer[] = [];
+  /** Общее число полученных байтов, включая отброшенный избыток. */
   let bytes = 0;
   for await (const chunk of request) {
+    /** Очередная порция данных локального запроса. */
     const data = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
     bytes += data.length;
-    if (bytes > maxBytes) throw new Error(`Тело запроса превышает ${Math.round(maxBytes / (1024 * 1024))} МБ`);
-    chunks.push(data);
+    if (bytes <= maxBytes) chunks.push(data);
   }
+  if (bytes > maxBytes) throw new Error(`Тело запроса превышает ${Math.round(maxBytes / (1024 * 1024))} МБ`);
   try {
     return JSON.parse(Buffer.concat(chunks).toString("utf8")) as unknown;
   } catch (error) {
@@ -993,6 +998,16 @@ export const startEditorServer = async (options: EditorServerOptions): Promise<E
           ),
           catalogs: references,
         });
+        return;
+      }
+      if (request.method === "POST" && url.pathname === "/api/styles/import") {
+        /** Проверенный паспорт из выбранного файла без передачи пути. */
+        const passport = stylePassportSchema.parse(await readJsonBody(request, MAX_PASSPORT_IMPORT_BYTES));
+        if (store.listStyles().some(
+          /** Не допускает перезапись существующего стиля с тем же ID. */
+          (style) => style.styleId === passport.styleId,
+        )) throw new Error("Стиль с таким ID уже существует");
+        sendJson(response, 201, { revision: sanitizeRevision(store.createStyle(passport.styleId, passport)) });
         return;
       }
       if (request.method === "POST" && url.pathname === "/api/styles") {
