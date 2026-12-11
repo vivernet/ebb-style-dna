@@ -1,0 +1,29 @@
+{
+  "briefId": "bell",
+  "inputPackage": "../recipients/bell.json",
+  "executor": "независимая Codex-сессия, ручная векторная разметка SVG",
+  "parameters": {
+    "canvas": "512 × 512",
+    "background": "прозрачный",
+    "externalGenerationService": false
+  },
+  "technical": {
+    "svgOpenedInInkscape": true,
+    "pngPreview": "generated-bell.png",
+    "pngDimensions": "512 × 512",
+    "pngColorChannels": "RGBA",
+    "clapperVisibleAt64px": true
+  },
+  "styleReview": {
+    "G1": "Блик расположен слева сверху; тень холодная справа снизу представлена тёплым тёмным контуром и нижней тенью.",
+    "G2": "Золотая матовая поверхность использует плавные градации, светлую тёплую кромку и простую детализацию.",
+    "S1": "Язык отделён от корпуса и различим при размере 64 × 64.",
+    "deviations": ["Отдельная холодная фиолетовая тень выражена слабо."],
+    "briefMatch": true
+  },
+  "sha256": {
+    "inputPackage": "a7d85eadba1068fa0f5a08e31f2447f20e7d0fea2d09aeea7aead7f0b056dbc3",
+    "svg": "877bfca16f0ab93133fb2ed7c1fc9534a2ee638e9f15b095d688b424649cb9da",
+    "pngPreview": "64422ccf327933e1d06ea300ad86808a625b3bdc6405dafc0d30a92b1f47ae7a"
+  }
+}

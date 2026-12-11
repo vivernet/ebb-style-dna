@@ -1,0 +1,112 @@
+{
+  "blenderVersion": "4.3.2",
+  "blenderBuildHash": "Unknown",
+  "gltfExporterVersion": "4.3.47",
+  "variantCount": 8,
+  "outputs": [
+    {
+      "source": "assets/bell-passport-v1/source.blend",
+      "glb": "assets/bell-passport-v1/model.glb",
+      "frame": "assets/bell-passport-v1/frame.png",
+      "textureFile": "assets/bell-passport-v1/roughness.png",
+      "sceneMetrics": {
+        "objectCount": 1,
+        "meshCount": 1,
+        "triangleCount": 2626,
+        "materialCount": 3,
+        "imageCount": 1
+      }
+    },
+    {
+      "source": "assets/bell-passport-v2/source.blend",
+      "glb": "assets/bell-passport-v2/model.glb",
+      "frame": "assets/bell-passport-v2/frame.png",
+      "textureFile": "assets/bell-passport-v2/roughness.png",
+      "sceneMetrics": {
+        "objectCount": 1,
+        "meshCount": 1,
+        "triangleCount": 3386,
+        "materialCount": 3,
+        "imageCount": 1
+      }
+    },
+    {
+      "source": "assets/bell-free-v1/source.blend",
+      "glb": "assets/bell-free-v1/model.glb",
+      "frame": "assets/bell-free-v1/frame.png",
+      "textureFile": "assets/bell-free-v1/roughness.png",
+      "sceneMetrics": {
+        "objectCount": 1,
+        "meshCount": 1,
+        "triangleCount": 2626,
+        "materialCount": 3,
+        "imageCount": 1
+      }
+    },
+    {
+      "source": "assets/bell-free-v2/source.blend",
+      "glb": "assets/bell-free-v2/model.glb",
+      "frame": "assets/bell-free-v2/frame.png",
+      "textureFile": "assets/bell-free-v2/roughness.png",
+      "sceneMetrics": {
+        "objectCount": 1,
+        "meshCount": 1,
+        "triangleCount": 3386,
+        "materialCount": 3,
+        "imageCount": 1
+      }
+    },
+    {
+      "source": "assets/keeper-passport-v1/source.blend",
+      "glb": "assets/keeper-passport-v1/model.glb",
+      "frame": "assets/keeper-passport-v1/frame.png",
+      "textureFile": "assets/keeper-passport-v1/roughness.png",
+      "sceneMetrics": {
+        "objectCount": 1,
+        "meshCount": 1,
+        "triangleCount": 9260,
+        "materialCount": 5,
+        "imageCount": 1
+      }
+    },
+    {
+      "source": "assets/keeper-passport-v2/source.blend",
+      "glb": "assets/keeper-passport-v2/model.glb",
+      "frame": "assets/keeper-passport-v2/frame.png",
+      "textureFile": "assets/keeper-passport-v2/roughness.png",
+      "sceneMetrics": {
+        "objectCount": 1,
+        "meshCount": 1,
+        "triangleCount": 9868,
+        "materialCount": 5,
+        "imageCount": 1
+      }
+    },
+    {
+      "source": "assets/keeper-free-v1/source.blend",
+      "glb": "assets/keeper-free-v1/model.glb",
+      "frame": "assets/keeper-free-v1/frame.png",
+      "textureFile": "assets/keeper-free-v1/roughness.png",
+      "sceneMetrics": {
+        "objectCount": 1,
+        "meshCount": 1,
+        "triangleCount": 9260,
+        "materialCount": 5,
+        "imageCount": 1
+      }
+    },
+    {
+      "source": "assets/keeper-free-v2/source.blend",
+      "glb": "assets/keeper-free-v2/model.glb",
+      "frame": "assets/keeper-free-v2/frame.png",
+      "textureFile": "assets/keeper-free-v2/roughness.png",
+      "sceneMetrics": {
+        "objectCount": 1,
+        "meshCount": 1,
+        "triangleCount": 9868,
+        "materialCount": 5,
+        "imageCount": 1
+      }
+    }
+  ]
+}

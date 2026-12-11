@@ -1,0 +1,30 @@
+{
+  "styleId": "matte-enamel",
+  "reservedSubject": "Маячный буй с тремя световыми окнами",
+  "references": [
+    {
+      "path": "references/coin.svg",
+      "category": "symbol",
+      "subject": "Медальон со звездой",
+      "origin": "Синтетическая векторная фикстура plan-2, создана в этом репозитории.",
+      "usageTerms": "Авторская синтетическая фикстура проекта; локальное использование и анализ разрешены.",
+      "externalAnalysisAllowed": false
+    },
+    {
+      "path": "references/bell.svg",
+      "category": "symbol",
+      "subject": "Маячный колокол",
+      "origin": "Синтетическая векторная фикстура plan-2, создана в этом репозитории.",
+      "usageTerms": "Авторская синтетическая фикстура проекта; локальное использование и анализ разрешены.",
+      "externalAnalysisAllowed": false
+    },
+    {
+      "path": "references/lantern.svg",
+      "category": "symbol",
+      "subject": "Корабельный фонарь",
+      "origin": "Синтетическая векторная фикстура plan-2, создана в этом репозитории.",
+      "usageTerms": "Авторская синтетическая фикстура проекта; локальное использование и анализ разрешены.",
+      "externalAnalysisAllowed": false
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "styleId": "coastal-enamel-study",
+  "references": [
+    {"id":"coin","origin":"synthetic project illustration, created for this study","file":"references/coin.svg","sha256":"e570070674997041064ae3f0161f5fd43cb91c49eece40112d5805c0b2d14d93"},
+    {"id":"pitcher","origin":"synthetic project illustration, created for this study","file":"references/pitcher.svg","sha256":"c4e9cf3b7725df4ffde5e8aa4a10b0f41b29d991564f9df05d1f887e0471c784"},
+    {"id":"lantern","origin":"synthetic project illustration, created for this study","file":"references/lantern.svg","sha256":"df1d69ce5c1f87bc2e7d2c436d7fda77c3a7a5fe0201a5a3327f91a7f3ff8702"}
+  ],
+  "observations": [
+    {"ruleId":"G1","text":"На выпуклой поверхности основной блик расположен сверху слева.","status":"established","referenceIds":["coin","pitcher","lantern"]},
+    {"ruleId":"G2","text":"Используй простые формы, тёплую охристую заливку и светлую обводку деталей.","status":"established","referenceIds":["coin","pitcher","lantern"]},
+    {"ruleId":"G3","text":"На нижнем правом краю заметен холодный фиолетовый тон тени.","status":"established","referenceIds":["coin","pitcher","lantern"]}
+  ],
+  "reservedSubject":"латунный компас с крупной различимой стрелкой"
+}

@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="bell-enamel" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#438b91"/>
+      <stop offset=".48" stop-color="#236672"/>
+      <stop offset="1" stop-color="#123f50"/>
+    </linearGradient>
+    <linearGradient id="warm-metal" x1="0" y1="0" x2=".95" y2=".9">
+      <stop offset="0" stop-color="#fff0b9"/>
+      <stop offset=".5" stop-color="#e8b95c"/>
+      <stop offset="1" stop-color="#b87937"/>
+    </linearGradient>
+    <clipPath id="bell-clip">
+      <path d="M224 124 C202 137 188 161 184 197 L171 292 C168 317 151 337 126 345 L112 350 L112 371 Q256 404 400 371 L400 350 L386 345 C361 337 344 317 341 292 L328 197 C324 161 310 137 288 124 Z"/>
+    </clipPath>
+  </defs>
+
+  <!-- Hanging loop and crown -->
+  <path d="M218 83 C218 54 235 38 256 38 C277 38 294 54 294 83" fill="none" stroke="#173f4a" stroke-width="18" stroke-linecap="round"/>
+  <path d="M220 81 C221 57 236 43 256 43 C269 43 281 50 287 63" fill="none" stroke="#f4d88e" stroke-width="5" stroke-linecap="round"/>
+  <path d="M230 78 L282 78 L291 98 L282 116 L230 116 L221 98 Z" fill="url(#warm-metal)" stroke="#784e31" stroke-width="6" stroke-linejoin="round"/>
+  <path d="M236 87 L275 87" stroke="#fff0bb" stroke-width="5" stroke-linecap="round" opacity=".8"/>
+
+  <!-- Bell body -->
+  <path d="M224 124 C202 137 188 161 184 197 L171 292 C168 317 151 337 126 345 L112 350 L112 371 Q256 404 400 371 L400 350 L386 345 C361 337 344 317 341 292 L328 197 C324 161 310 137 288 124 Z" fill="url(#bell-enamel)" stroke="#123a46" stroke-width="9" stroke-linejoin="round"/>
+  <!-- Cool lower-right shade: second enamel tone -->
+  <path d="M256 126 C287 133 313 155 319 198 L333 294 C337 321 357 342 386 350 L400 354 L400 371 Q332 390 256 393 Z" fill="#123f50" opacity=".58" clip-path="url(#bell-clip)"/>
+
+  <!-- Warm light catching the upper-left shoulder -->
+  <path d="M224 133 C204 148 194 171 190 201 L178 291 C175 315 160 334 137 344" fill="none" stroke="#f5d992" stroke-width="8" stroke-linecap="round" opacity=".94"/>
+  <path d="M236 143 C219 156 211 176 208 201 L198 274" fill="none" stroke="#83b4ad" stroke-width="5" stroke-linecap="round" opacity=".66"/>
+
+  <!-- Thick luminous lip -->
+  <path d="M112 350 Q256 382 400 350 L400 371 Q256 404 112 371 Z" fill="url(#warm-metal)" stroke="#80552f" stroke-width="7" stroke-linejoin="round"/>
+  <path d="M129 355 Q256 382 383 355" fill="none" stroke="#fff0bf" stroke-width="6" stroke-linecap="round" opacity=".9"/>
+  <path d="M137 372 Q256 397 375 372" fill="none" stroke="#a86f39" stroke-width="5" stroke-linecap="round" opacity=".7"/>
+
+  <!-- Clearly separated clapper and clapper ball -->
+  <path d="M256 333 L256 398" stroke="#103d48" stroke-width="24" stroke-linecap="round"/>
+  <path d="M251 342 L251 395" stroke="#f4d58c" stroke-width="8" stroke-linecap="round"/>
+  <circle cx="256" cy="418" r="27" fill="url(#warm-metal)" stroke="#754b2d" stroke-width="7"/>
+  <path d="M245 406 C249 400 257 397 264 401" fill="none" stroke="#fff2c4" stroke-width="6" stroke-linecap="round"/>
+</svg>

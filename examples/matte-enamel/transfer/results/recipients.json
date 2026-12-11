@@ -1,0 +1,40 @@
+{
+  "sessions": [
+    {
+      "briefId": "bell",
+      "recipient": "receiver_bell_final",
+      "subject": "Маячный колокол с хорошо видимым языком под раструбом",
+      "output": "PNG, 512 × 512, прозрачный фон",
+      "rules": ["G1", "G2", "S1"],
+      "acceptance": "Язык колокола различим в ячейке 64 × 64.",
+      "matchesBrief": true
+    },
+    {
+      "briefId": "keeper",
+      "recipient": "receiver_keeper_final",
+      "subject": "Смотритель маяка с фонарём",
+      "output": "WebP, 512 × 1024, прозрачный фон",
+      "rules": ["G1", "G2", "C1"],
+      "acceptance": "Лицо — самое светлое пятно фигуры, в руках — один узнаваемый атрибут.",
+      "matchesBrief": true
+    },
+    {
+      "briefId": "bay",
+      "recipient": "receiver_bay_final",
+      "subject": "Бухта на закате",
+      "output": "PNG, 1600 × 900, непрозрачный фон",
+      "rules": ["G1", "G2", "B1"],
+      "acceptance": "Центральная половина холста по ширине имеет пониженный контраст.",
+      "matchesBrief": true
+    },
+    {
+      "briefId": "sound",
+      "recipient": "receiver_sound_final",
+      "subject": "Кнопка звука, два состояния",
+      "output": "Один редактируемый SVG, viewBox 0 0 64 64, прозрачный фон; группы sound-on и sound-off",
+      "rules": ["G1", "G2", "U1"],
+      "acceptance": "По умолчанию видна sound-on; переключение видимости показывает только sound-off; границы совпадают.",
+      "matchesBrief": true
+    }
+  ]
+}

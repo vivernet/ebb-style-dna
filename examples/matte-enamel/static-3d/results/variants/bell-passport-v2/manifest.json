@@ -1,0 +1,174 @@
+{
+  "schemaVersion": "1.0",
+  "planId": "plan-7",
+  "variantId": "bell-passport-v2",
+  "styleId": "matte-enamel",
+  "revision": 1,
+  "briefId": "bell",
+  "jobId": "9995bca0-e267-5c0f-a6a1-397f94e416cb",
+  "method": "passport",
+  "styleInput": {
+    "method": "passport",
+    "id": "handoff-bell-r1",
+    "revision": 1,
+    "path": "handoff.json",
+    "sha256": "ffa0414b87a507fed515c4824ad88cddabd69338c6a49a7a07987ef0e72eb2b6"
+  },
+  "blender": {
+    "version": "4.3.2",
+    "buildHash": "Unknown",
+    "exporterVersion": "4.3.47"
+  },
+  "modelProfile": {
+    "format": "GLB",
+    "units": "meter",
+    "origin": "bottom-center",
+    "upAxis": "Y",
+    "frontAxis": "+Z",
+    "dimensions": {
+      "x": 0.07,
+      "y": 0.07,
+      "z": 0.07
+    },
+    "sizeTolerancePercent": 1,
+    "textures": [
+      {
+        "id": "roughness",
+        "mimeType": "image/png",
+        "width": 256,
+        "height": 256
+      }
+    ],
+    "camera": {
+      "view": "front-three-quarter",
+      "elevationDegrees": 16,
+      "azimuthDegrees": 22,
+      "orthographicScale": 0.12
+    },
+    "render": {
+      "format": "PNG",
+      "width": 512,
+      "height": 512,
+      "background": "transparent",
+      "engine": "BLENDER_EEVEE_NEXT",
+      "viewTransform": "AgX",
+      "rayTracing": false,
+      "resolutionPercentage": 100,
+      "colorMode": "RGBA",
+      "samples": 64,
+      "exposure": -0.5,
+      "worldColor": [
+        0.06,
+        0.08,
+        0.12,
+        1
+      ],
+      "worldStrength": 0.08,
+      "lights": {
+        "key": {
+          "position": [
+            -0.8,
+            -1.3,
+            1.8
+          ],
+          "color": [
+            1,
+            0.78,
+            0.56
+          ],
+          "energy": 75,
+          "size": 0.9
+        },
+        "fill": {
+          "position": [
+            0.9,
+            0.5,
+            -0.25
+          ],
+          "color": [
+            0.38,
+            0.58,
+            1
+          ],
+          "energy": 6,
+          "size": 1.2
+        }
+      }
+    }
+  },
+  "frameProfile": {
+    "format": "PNG",
+    "width": 512,
+    "height": 512,
+    "background": "transparent"
+  },
+  "artifacts": {
+    "source": {
+      "path": "source.blend",
+      "sha256": "c4140317dc593f19c6802ddef338904d8f8174b529cd83cb98b2e02f1e6fb61e"
+    },
+    "glb": {
+      "path": "model.glb",
+      "sha256": "b101501ce538ac8414a325e32d007698d1f5453b92f9bb59b2a67e14b72d3101"
+    },
+    "frame": {
+      "path": "frame.png",
+      "sha256": "7aaafffd5027f3e56ad837b7e64fea51b771575e2b487d4efb30831d30641ff7"
+    },
+    "texture": {
+      "path": "roughness.png",
+      "sha256": "0a40079319a204cbc9d9afed298277f509abaa1098ba5642c50376df7e6982f5"
+    },
+    "sourceMetrics": {
+      "objectCount": 1,
+      "meshCount": 1,
+      "triangleCount": 3386,
+      "materialCount": 3,
+      "imageCount": 1
+    },
+    "glbMetrics": {
+      "nodeCount": 1,
+      "meshCount": 1,
+      "triangleCount": 3386,
+      "materialCount": 3,
+      "imageCount": 1,
+      "frontAxis": "+Z",
+      "dimensions": {
+        "x": 0.07000000029802322,
+        "y": 0.07000000029802322,
+        "z": 0.07000000029802322
+      },
+      "bounds": {
+        "min": [
+          -0.03500000014901161,
+          0,
+          -0.03500000014901161
+        ],
+        "max": [
+          0.03500000014901161,
+          0.07000000029802322,
+          0.03500000014901161
+        ]
+      },
+      "textures": [
+        {
+          "mimeType": "image/png",
+          "width": 256,
+          "height": 256
+        }
+      ]
+    },
+    "frameMetrics": {
+      "format": "png",
+      "width": 512,
+      "height": 512,
+      "cornerAlpha": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "nonOpaquePixels": 208754
+    }
+  }
+}

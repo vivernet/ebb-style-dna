@@ -1,0 +1,22 @@
+# Зависимости и результаты сборки и проверок
+node_modules/
+.pnpm-store/
+dist/
+release/
+coverage/
+*.tsbuildinfo
+*.log
+
+# Локальные настройки окружения
+.env
+.env.*
+!.env.example
+!.env.*.example
+
+# Локальные каталоги изображений и основания анализа
+.ebb-style-dna/
+
+# Служебные файлы ОС и резервные копии Blender
+.DS_Store
+Thumbs.db
+*.blend[0-9]

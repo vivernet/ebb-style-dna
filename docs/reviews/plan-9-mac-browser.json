@@ -1,0 +1,25 @@
+{
+  "runId": "e65fec2f-959b-401e-9a67-8b99482d820d",
+  "createdAt": "2026-12-07T23:37:24.705Z",
+  "status": "passed",
+  "host": "macOS 26.5.2 arm64 Apple M4 Pro",
+  "browser": "Google Chrome headless, local CDP interaction",
+  "sourceImport": "CLI imported 3 synthetic plan-2 references before browser launch",
+  "browserFlow": [
+    "local analysis",
+    "draft opened",
+    "revision approved",
+    "execution job created",
+    "synthetic result imported",
+    "result image opened in editor"
+  ],
+  "metrics": {
+    "title": "Ebb Style DNA — локальный редактор",
+    "styleId": "matte-enamel",
+    "badge": "Редакция 1 · approved",
+    "resultImage": "/api/executions/4f4149fe-5ac2-4647-bf45-1700e5eb62ec/assets/release-smoke.png",
+    "message": "Задание сохранено. Попытка 4f4149fe-5ac2-4647-bf45-1700e5eb62ec · queued"
+  },
+  "browserFlowMs": 347.81395799999996,
+  "resultSha256": "64422ccf327933e1d06ea300ad86808a625b3bdc6405dafc0d30a92b1f47ae7a"
+}

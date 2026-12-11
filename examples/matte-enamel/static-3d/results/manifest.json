@@ -1,0 +1,65 @@
+{
+  "schemaVersion": "1.0",
+  "planId": "plan-7",
+  "styleId": "matte-enamel",
+  "revision": 1,
+  "inputManifest": {
+    "path": "pilot-input.json",
+    "sha256": "23b24adf20614e84e8686615fbdf2fb96a4b615eaabdd5e6062180a4213ff707"
+  },
+  "blender": {
+    "version": "4.3.2",
+    "buildHash": "Unknown",
+    "exporterVersion": "4.3.47"
+  },
+  "variants": [
+    {
+      "id": "bell-passport-v1",
+      "path": "variants/bell-passport-v1/manifest.json",
+      "method": "passport",
+      "briefId": "bell"
+    },
+    {
+      "id": "bell-passport-v2",
+      "path": "variants/bell-passport-v2/manifest.json",
+      "method": "passport",
+      "briefId": "bell"
+    },
+    {
+      "id": "bell-free-v1",
+      "path": "variants/bell-free-v1/manifest.json",
+      "method": "free-description",
+      "briefId": "bell"
+    },
+    {
+      "id": "bell-free-v2",
+      "path": "variants/bell-free-v2/manifest.json",
+      "method": "free-description",
+      "briefId": "bell"
+    },
+    {
+      "id": "keeper-passport-v1",
+      "path": "variants/keeper-passport-v1/manifest.json",
+      "method": "passport",
+      "briefId": "keeper"
+    },
+    {
+      "id": "keeper-passport-v2",
+      "path": "variants/keeper-passport-v2/manifest.json",
+      "method": "passport",
+      "briefId": "keeper"
+    },
+    {
+      "id": "keeper-free-v1",
+      "path": "variants/keeper-free-v1/manifest.json",
+      "method": "free-description",
+      "briefId": "keeper"
+    },
+    {
+      "id": "keeper-free-v2",
+      "path": "variants/keeper-free-v2/manifest.json",
+      "method": "free-description",
+      "briefId": "keeper"
+    }
+  ]
+}

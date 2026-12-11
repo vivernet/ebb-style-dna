@@ -1,0 +1,10 @@
+# Нормализуем текст в Git и используем LF в рабочей копии.
+* text=auto eol=lf
+
+# Командные файлы Windows получают CRLF при извлечении.
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# Двоичные материалы проекта сохраняются без преобразований.
+*.blend binary
+*.glb binary

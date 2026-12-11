@@ -1,0 +1,13 @@
+{
+  "runId": "plan9-cloud-recovery-20261208-31372fcc",
+  "branch": "plan-9",
+  "baseSha": "ff0aab8872b9231c011552ba4af183a9bd428ca4",
+  "checkout": "/workspace/ebb-style-dna",
+  "resultFile": "docs/release-readiness.md",
+  "resultSha256": "31372fcc56566a2047dd5e014f2c5c989f984566d9c2c8e842800b7bae430961",
+  "status": "recovered; same-chat interruption verified",
+  "recoveredSha256": "31372fcc56566a2047dd5e014f2c5c989f984566d9c2c8e842800b7bae430961",
+  "interruptionMethod": "The assistant turn was interrupted after writing the checkpoint; the user then sent a follow-up in the same chat, starting a new assistant turn.",
+  "recoveryMethod": "On the resumed turn, read the same checkout and recomputed the result-file SHA-256 before recording the recovery status.",
+  "recoveryCheck": "After the same-chat interruption and resume, the result file was present and matched the checkpoint SHA-256 before this status was recorded."
+}

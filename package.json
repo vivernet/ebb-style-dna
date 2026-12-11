@@ -1,0 +1,47 @@
+{
+  "name": "ebb-style-dna",
+  "version": "0.9.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "packageManager": "pnpm@11.25.0",
+  "engines": {
+    "node": "24.22.3"
+  },
+  "bin": {
+    "ebb-style-dna": "dist/cli.js"
+  },
+  "files": [
+    "dist/**",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "editor": "node dist/cli.js serve",
+    "schema": "tsx scripts/write-schema.ts",
+    "check:toolchain": "node scripts/check-toolchain.mjs",
+    "check:types": "tsc --noEmit -p tsconfig.json",
+    "check:jsdoc": "node scripts/check-jsdoc.mjs",
+    "check:release-smoke": "node scripts/check-release-smoke.mjs",
+    "check:runtime-licenses": "node scripts/check-runtime-licenses.mjs",
+    "package:macos": "pnpm build && node scripts/package-macos.mjs",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "openspec": "openspec validate --specs --strict",
+    "verify": "pnpm check:toolchain && pnpm check:types && pnpm check:jsdoc && pnpm test && pnpm schema && pnpm build && pnpm check:release-smoke && pnpm openspec"
+  },
+  "dependencies": {
+    "sharp": "0.35.6",
+    "three": "0.180.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@fission-ai/openspec": "2.3.0",
+    "@types/node": "24.19.4",
+    "jsdom": "^31.0.1",
+    "tsx": "4.23.15",
+    "typescript": "6.0.3",
+    "vitest": "5.1.2"
+  }
+}
