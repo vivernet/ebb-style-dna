@@ -1,10 +1,12 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import sharp from "sharp";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { JSDOM } from "jsdom";
 import modelSample from "../examples/matte-enamel/static-3d/passport.json" with { type: "json" };
 import { startEditorServer } from "../src/editor-service.js";
+import { canonicalJson, sha256 } from "../src/execution.js";
 
 /** Изолированные каталоги, удаляемые после каждого сценария. */
 const temporaryDirectories: string[] = [];
@@ -58,10 +60,432 @@ function createTestWindow(origin: string, html: string) {
   return dom.window;
 }
 
+/** Находит актуальные поля и кнопки заново после каждой отрисовки страницы. */
+function editorControls(window: ReturnType<typeof createTestWindow>) {
+  /** Возвращает обязательное поле паспорта или настройки задания. */
+  const field = (selector: string) => {
+    /** Поле текущей редакции. */
+    const element = window.document.querySelector<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>(selector);
+    if (!element) throw new Error(`Поле не найдено: ${selector}`);
+    return element;
+  };
+  /** Возвращает кнопку для проверки её доступности и нажатия. */
+  const button = (selector: string) => {
+    /** Кнопка в текущем дереве страницы. */
+    const element = window.document.querySelector<HTMLButtonElement>(selector);
+    if (!element) throw new Error(`Кнопка не найдена: ${selector}`);
+    return element;
+  };
+  /** Воспроизводит ввод или выбор пункта с уведомлением обработчиков формы. */
+  const edit = (selector: string, value: string) => {
+    /** Элемент, получающий новое значение и события браузера. */
+    const element = field(selector);
+    element.value = value;
+    element.dispatchEvent(new window.Event("input", { bubbles: true }));
+    element.dispatchEvent(new window.Event("change", { bubbles: true }));
+  };
+  /** Нажимает кнопку через штатный DOM-обработчик. */
+  const click = (selector: string) => button(selector).click();
+  /** Проверяет действия, для которых форма должна совпадать с сохранённой редакцией. */
+  const expectBlocked = () => {
+    for (const id of ["#approve", "#exportJson", "#exportMarkdown", "#createJob"]) {
+      expect(button(id).disabled, id).toBe(true);
+    }
+  };
+  return { field, button, edit, click, expectBlocked };
+}
+
 /** Проверяет импорт и редактирование брифов через публичные точки входа редактора. */
 describe("брифы и импорт паспорта",
   /** Содержит независимые локальные сценарии без внешних API. */
   () => {
+  it("сравнивает референсы локально и создаёт черновик только с выбранным и авторским правилами", /** Проходит оба шага мастера через настоящий локальный HTTP. */ async () => {
+    /** Исходное окно и независимый клиент для проверки библиотеки. */
+    const { server, origin, html, call } = await createHarness();
+    /** Внешние обращения из тестового окна запрещены. */
+    const window = createTestWindow(origin, html);
+    /** Поля мастера и основного редактора. */
+    const { field, click, edit, button } = editorControls(window);
+    /** jsdom отражает атрибут open, но не реализует открытие модального диалога. */
+    const dialog = window.document.querySelector<HTMLDialogElement>("#studyDialog")!;
+    dialog.showModal = /** Воспроизводит открытие поверх формы. */ () => { dialog.open = true; };
+    dialog.close = /** Воспроизводит закрытие диалога. */ () => { dialog.open = false; };
+    /** Проверяет освобождение временных ссылок, которых нет в jsdom. */
+    const revoke = vi.fn();
+    Object.assign(window.URL, { createObjectURL: vi.fn().mockReturnValueOnce("blob:first").mockReturnValueOnce("blob:second"), revokeObjectURL: revoke });
+    /** Пользователь сначала отказывается терять ввод в обоих окнах. */
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    try {
+      click("#welcomeStudy");
+      edit("#studyOrigin", "Свой пример");
+      expect(window.dispatchEvent(new window.Event("beforeunload", { cancelable: true }))).toBe(false);
+      click("#closeStudy");
+      expect(dialog.open).toBe(true);
+      expect(field("#studyOrigin").value).toBe("Свой пример");
+      confirm.mockReturnValueOnce(true);
+      click("#closeStudy");
+      expect(dialog.open).toBe(false);
+      field("#newStyleId").value = "first-style";
+      click("#createStyle");
+      await vi.waitFor(/** Ждёт открытия первого стиля. */ () => expect(button("#approve").disabled).toBe(false));
+      expect(window.document.querySelector("#rules")?.textContent).toContain("Опишите приёмы");
+      click("#addRule");
+      expect(window.document.querySelector("#rules")?.textContent).not.toContain("Опишите приёмы");
+      click("#rules [data-remove]");
+      expect(window.document.querySelector("#rules")?.textContent).toContain("Опишите приёмы");
+      edit("[data-brief-subject]", "Несохранённый объект");
+      click("#libraryStudy");
+      expect(field("#studyOrigin").value).toBe("");
+      /** Два синтетических файла близких оттенков без обращения к диску. */
+      const picture = async (background: string) => {
+        /** PNG с собственной контрольной суммой и одинаковым размером. */
+        const bytes = await sharp({ create: { width: 8, height: 6, channels: 3, background } }).png().toBuffer();
+        return new window.File([new window.Uint8Array(bytes)], "private-shot.png", { type: "image/png" });
+      };
+      /** Список пользовательского выбора заменяет системное окно открытия файлов. */
+      const input = field("#studyFiles");
+      Object.defineProperty(input, "files", { value: [await picture("#ac6020"), await picture("#ac6021")] });
+      input.dispatchEvent(new window.Event("change", { bubbles: true }));
+      expect(dialog.querySelectorAll("#studyPreviews img")).toHaveLength(2);
+      edit("#studyPreviews .picture:first-child [data-subject]", "Кувшин");
+      edit("#studyPreviews .picture:last-child [data-subject]", "Чаша");
+      edit("#studyOrigin", "Учебная сцена");
+      edit("#studyTerms", "Только локальный анализ");
+      edit("#studyCategory", "ui");
+      /** Запросы мастера не должны выдавать имена файлов или начинать анализ до согласия. */
+      const requests = vi.spyOn(window, "fetch");
+      click("#studyNext");
+      expect(requests).not.toHaveBeenCalled();
+      click("#studyConsent");
+      click("#studyNext");
+      await vi.waitFor(/** Для каждого кадра есть три измерения. */ () => expect(dialog.querySelectorAll("#studyMetrics meter")).toHaveLength(6));
+      expect(dialog.querySelectorAll("#studyMetrics .colors")).toHaveLength(2);
+      click("#studyBack");
+      expect(field("[data-subject]").value).toBe("Кувшин");
+      expect(dialog.querySelectorAll("[data-choice]")).toHaveLength(0);
+      click("#studyNext");
+      await vi.waitFor(/** Выбор ограничен подмножеством предложений повторного разбора. */ () => expect(dialog.querySelectorAll("[data-choice]").length).toBeGreaterThan(1));
+      /** Вторая подсказка выбрана явно, первая не должна попасть в паспорт. */
+      const choice = dialog.querySelectorAll<HTMLInputElement>("[data-choice]")[1]!;
+      choice.click();
+      edit("#studyRules", "Оставить узкий блик.");
+      edit("#studyName", "Медные значки");
+      edit("#studyId", "copper");
+      edit("#studyTarget", "Кнопка карты");
+      confirm.mockClear();
+      click("#studyNext");
+      expect(confirm).toHaveBeenCalledOnce();
+      expect(dialog.open).toBe(true);
+      expect(field("[data-brief-subject]").value).toBe("Несохранённый объект");
+      expect(field("#studyRules").value).toBe("Оставить узкий блик.");
+      expect((await (await call("/api/library")).json()).styles).toHaveLength(1);
+      confirm.mockReturnValueOnce(true);
+      click("#studyNext");
+      await vi.waitFor(/** Открывается созданный черновик с новым брифом. */ () => expect(field("[data-brief-subject]").value).toBe("Кнопка карты"));
+      expect(dialog.open).toBe(false);
+      expect(revoke).toHaveBeenCalledWith("blob:first");
+      expect(revoke).toHaveBeenCalledWith("blob:second");
+      expect(JSON.stringify(requests.mock.calls)).not.toContain("private-shot.png");
+      expect(button('[data-style="copper"]').getAttribute("aria-current")).toBe("true");
+      expect(window.document.querySelectorAll("[data-rule-text]")).toHaveLength(2);
+      /** Добавление строки не должно удалять основания, использующие цвет подсказки. */
+      const firstEvidence = window.document.querySelector<HTMLDetailsElement>("#rules .rule details")!;
+      /** Сохраняем статус и ссылки на оба изображения для сравнения после удаления строки. */
+      const beforeAdding = firstEvidence.textContent!;
+      expect(beforeAdding).toContain("Повторяется");
+      expect(beforeAdding.match(/ref-[a-f0-9]{64}/gu)).toHaveLength(2);
+      firstEvidence.open = true;
+      click("#addRule");
+      click("#rules .rule:last-child [data-remove]");
+      expect(firstEvidence.isConnected).toBe(true);
+      expect(firstEvidence.open).toBe(true);
+      expect(firstEvidence.textContent).toBe(beforeAdding);
+      expect(button("#approve").disabled).toBe(false);
+      expect((await (await call("/api/styles/copper")).json()).revisions).toMatchObject([{
+        status: "draft", passport: {
+          rules: [{ id: choice.value, scope: "ui" }, { text: "Оставить узкий блик.", scope: "ui" }],
+          briefs: [{ subject: "Кнопка карты", category: "ui" }],
+        },
+      }]);
+    } finally { window.close(); await server.close(); }
+  });
+
+  it("защищает изменённый паспорт и сохраняет ввод при обновлении истории", /** Проверяет доступность действий на черновике и утверждённой редакции. */ async () => {
+    /** Изолированный редактор и независимый HTTP-клиент для создания записи истории. */
+    const { server, origin, html, call } = await createHarness();
+    /** Окно редактора без внешней сети. */
+    const window = createTestWindow(origin, html);
+    /** Действия пользователя и доступ к отрисованным полям. */
+    const { field, button, edit, click, expectBlocked } = editorControls(window);
+    /** Браузер запрашивает подтверждение ухода при отмене события страницей. */
+    const warnsOnLeave = () => !window.dispatchEvent(new window.Event("beforeunload", { cancelable: true }));
+    try {
+      field("#newStyleId").value = "dirty";
+      click("#createStyle");
+      await vi.waitFor(/** Ждёт загрузки созданного черновика. */ () => expect(button("#approve").disabled).toBe(false));
+      expect(button("#createJob").disabled).toBe(true);
+      expect(warnsOnLeave()).toBe(false);
+      /** Объект первого брифа до ручного редактирования. */
+      const original = field("[data-brief-subject]").value;
+      edit("[data-brief-subject]", "Текст до сохранения");
+      expectBlocked();
+      expect(warnsOnLeave()).toBe(true);
+      edit("[data-brief-subject]", original);
+      expect(warnsOnLeave()).toBe(false);
+      expect(button("#approve").disabled).toBe(false);
+      expect(button("#exportJson").disabled).toBe(false);
+      expect(button("#exportMarkdown").disabled).toBe(false);
+
+      /** Программная замена текста не отправляет браузерное событие ввода. */
+      const requests = vi.spyOn(window, "fetch");
+      field("[data-brief-subject]").value = "Правка без события";
+      click("#approve");
+      expect(requests).not.toHaveBeenCalled();
+      expect(field("[data-brief-subject]").value).toBe("Правка без события");
+      requests.mockRestore();
+      edit("[data-brief-subject]", original);
+      click("#addRule");
+      expectBlocked();
+      click("[data-remove]");
+      expect(button("#approve").disabled).toBe(false);
+      click("#addRule");
+      edit("[data-rule-text]", "Свет сверху");
+      edit("[data-brief-subject]", "Новый предмет");
+      click("#save");
+      await vi.waitFor(/** Повторно открытая форма соответствует сохранённому тексту. */ () => expect(button("#approve").disabled).toBe(false));
+      expect(field("[data-brief-subject]").value).toBe("Новый предмет");
+      expect(button("#exportJson").disabled).toBe(false);
+      expect(button("#exportMarkdown").disabled).toBe(false);
+      expect(button("#createJob").disabled).toBe(true);
+      click("#approve");
+      await vi.waitFor(/** Утверждение открывает создание задания. */ () => expect(button("#createJob").disabled).toBe(false));
+      click("[data-brief-source-edit]");
+      expectBlocked();
+      click("[data-brief-source-edit]");
+      expect(button("#createJob").disabled).toBe(false);
+      click("[data-remove]");
+      expectBlocked();
+
+      /** Вторая сессия создаёт задание по сохранённому брифу, пока первая редактирует форму. */
+      const job = await call("/api/styles/dirty/jobs", "POST", JSON.stringify({ revision: 1, briefId: field("#jobBrief").value, mode: "agent" }));
+      expect(job.status).toBe(201);
+      /** ID доказывает обновление истории с сервера. */
+      const { attempt } = await job.json();
+      click("#refreshHistory");
+      await vi.waitFor(/** Ждёт появления попытки из другой сессии. */ () => expect(window.document.querySelector("#details")?.textContent).toContain(attempt.attemptId));
+      expect(window.document.querySelector("[data-rule-text]")).toBeNull();
+      expectBlocked();
+    } finally { window.close(); await server.close(); }
+  });
+
+  it("сохраняет активный стиль при отмене перехода, ошибке загрузки и повторном нажатии", /** Имитирует отказ пользователя и один неудачный запрос. */ async () => {
+    /** Сервер с двумя стилями для перехода по библиотеке. */
+    const { server, origin, html, call } = await createHarness();
+    for (const styleId of ["first", "second"]) {
+      expect((await call("/api/styles", "POST", JSON.stringify({ styleId, category: "ui", subject: styleId }))).status).toBe(201);
+    }
+    /** Окно открывается после заполнения библиотеки. */
+    const window = createTestWindow(origin, html);
+    /** Доступ к кнопкам стилей и вводу текущего брифа. */
+    const { button, click, edit, field, expectBlocked } = editorControls(window);
+    try {
+      await vi.waitFor(/** Для библиотеки доступны нативные кнопки с клавиатурным управлением. */ () => expect(button('[data-style="first"]').tagName).toBe("BUTTON"));
+      click('[data-style="first"]');
+      await vi.waitFor(/** Ждёт выбора первой карточки. */ () => expect(button('[data-style="first"]').getAttribute("aria-current")).toBe("true"));
+      edit("[data-brief-subject]", "Оставить в форме");
+      /** Сначала пользователь отменяет переход, затем разрешает повторную попытку. */
+      const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValue(true);
+      /** Единственный отказ воспроизводит недоступность второго стиля. */
+      const requests = vi.spyOn(window, "fetch").mockResolvedValueOnce(Response.json({ error: "Ошибка загрузки second" }, { status: 404 }));
+      click('[data-style="second"]');
+      expect(confirm).toHaveBeenCalledOnce();
+      expect(requests).not.toHaveBeenCalled();
+      expect(field("[data-brief-subject]").value).toBe("Оставить в форме");
+      click('[data-style="second"]');
+      click('[data-style="second"]');
+      await vi.waitFor(/** Интерфейс сообщает об ошибке, не выбрасывая введённый текст. */ () => expect(window.document.querySelector("#message")?.textContent).toContain("Ошибка загрузки second"));
+      expect(requests).toHaveBeenCalledOnce();
+      expect(button('[data-style="first"]').getAttribute("aria-current")).toBe("true");
+      expect(field("[data-brief-subject]").value).toBe("Оставить в форме");
+      expectBlocked();
+      click('[data-style="second"]');
+      await vi.waitFor(/** Следующий переход после завершения запроса работает. */ () => expect(field("[data-brief-subject]").value).toBe("second"));
+      expect(button('[data-style="second"]').getAttribute("aria-current")).toBe("true");
+      expect(button('[data-style="first"]').getAttribute("aria-current")).not.toBe("true");
+    } finally { window.close(); await server.close(); }
+  });
+
+  it("сопоставляет правила и брифы по ID и показывает поля только выбранного формата", /** Готовит историю через HTTP и сравнивает сохранённые снимки в DOM. */ async () => {
+    /** Сервер с базой для четырёх редакций одного паспорта. */
+    const { server, origin, html, call } = await createHarness();
+    /** Бриф с переменной шириной для проверки изменения только профиля. */
+    const brief = (id: string, subject: string, width = 321) => ({
+      id, subject, category: "ui", profile: { format: "PNG", width, height: 128, background: "transparent" },
+    });
+    /** Базовая редакция с изменяемыми и удаляемыми записями. */
+    const first = {
+      styleId: "compare", schemaVersion: "0.1-draft", revision: 1,
+      rules: [{ id: "lighting", scope: "all", text: "Свет снизу" }, { id: "old-rule", scope: "ui", text: "Тень" }],
+      briefs: [brief("shape", "Круг"), brief("old-brief", "Квадрат")],
+    };
+    /** Текст, похожий на разметку, должен остаться видимым текстом. */
+    const literal = "<em>Свет сверху</em>";
+    /** Состав и порядок элементов меняются одновременно. */
+    const second = {
+      ...first, revision: 2,
+      rules: [{ id: "new-rule", scope: "all", text: "Блик" }, { id: "lighting", scope: "all", text: literal }],
+      briefs: [brief("new-brief", "Треугольник"), brief("shape", "Овал")],
+    };
+    /** Изменение одной ширины не затрагивает правил и второго объекта. */
+    const third = { ...second, revision: 3, briefs: [brief("new-brief", "Треугольник"), brief("shape", "Овал", 654)] };
+    /** Записывает очередной черновик поверх утверждённого снимка. */
+    const advance = async (base: typeof first, next: typeof first) => {
+      /** Полученная при утверждении версия предотвращает устаревшую запись. */
+      const approval = await call("/api/styles/compare/approve", "POST", JSON.stringify({ revision: base.revision, baseVersion: 1 }));
+      expect(approval.status).toBe(200);
+      /** Сохраняет новую версию через тот же маршрут, который использует редактор. */
+      const saved = await call("/api/styles/compare", "PUT", JSON.stringify({
+        baseRevision: base.revision, baseVersion: (await approval.json()).revision.version, basePassport: base, passport: next,
+      }));
+      expect(await saved.json()).toMatchObject({ kind: "saved", revision: { revision: next.revision } });
+    };
+    expect((await call("/api/styles/import", "POST", JSON.stringify(first))).status).toBe(201);
+    await advance(first, second);
+    await advance(second, third);
+    await advance(third, { ...third, revision: 4 });
+    /** Открывает текущую редакцию с тем же содержимым, что у третьей. */
+    const window = createTestWindow(origin, html);
+    /** Кнопки библиотеки и поля профиля и сравнения. */
+    const { button, click, field, edit } = editorControls(window);
+    try {
+      await vi.waitFor(/** Ждёт загрузки библиотеки. */ () => expect(button('[data-style="compare"]')).toBeDefined());
+      click('[data-style="compare"]');
+      await vi.waitFor(/** Ждёт отображения формы. */ () => expect(field("#compareRevision")).toBeDefined());
+      /** Текст результата сравнения для выбранного снимка. */
+      const comparison = () => window.document.querySelector("#comparison")?.textContent?.trim();
+      edit("#compareRevision", "1");
+      await vi.waitFor(/** Ждёт вывода отличий первого снимка. */ () => expect(comparison()).toContain("old-rule"));
+      for (const value of ["lighting", "Свет снизу", literal, "old-rule", "new-rule", "shape", "Круг", "Овал", "old-brief", "new-brief"]) {
+        expect(comparison()).toContain(value);
+      }
+      expect(window.document.querySelector("#comparison em")).toBeNull();
+      edit("#compareRevision", "2");
+      await vi.waitFor(/** Проверяет обновление списка после выбора другой редакции. */ () => expect(comparison()).not.toContain("old-rule"));
+      expect(comparison()).toContain("shape");
+      expect(comparison()).toContain("321");
+      expect(comparison()).toContain("654");
+      expect(comparison()).not.toContain("lighting");
+      expect(comparison()).not.toContain("new-brief");
+      edit("#compareRevision", "3");
+      await vi.waitFor(/** При одинаковых снимках исчезает прежнее сравнение профилей. */ () => expect(comparison()).not.toContain("shape"));
+      expect(comparison()).toBeTruthy();
+      /** Переключение формата влияет на видимость полей только своего брифа. */
+      const svgHidden = () => window.document.querySelector<HTMLElement>("[data-svg-fields]")?.hidden;
+      expect(svgHidden()).toBe(true);
+      edit("[data-brief-format]", "SVG");
+      expect(svgHidden()).toBe(false);
+      edit("[data-brief-format]", "WebP");
+      expect(svgHidden()).toBe(true);
+    } finally { window.close(); await server.close(); }
+  });
+
+  it("выдаёт точный манифест агента и принимает PNG через историю после исправления файла", /** Проходит обмен через DOM и локальную очередь без внешних вызовов. */ async () => {
+    /** Сервер с утверждённой редакцией и ожидающим заданием агента. */
+    const { server, origin, html, call } = await createHarness();
+    /** Бриф из созданного в редакторе паспорта задаёт прозрачный PNG 512 × 512. */
+    const { revision } = await (await call("/api/styles", "POST", JSON.stringify({ styleId: "exchange", category: "ui" }))).json();
+    expect((await call("/api/styles/exchange/approve", "POST", JSON.stringify({ revision: 1, baseVersion: revision.version }))).status).toBe(200);
+    /** Эталонный манифест взят из ответа сервера до любых действий браузера. */
+    const { attempt, manifest } = await (await call("/api/styles/exchange/jobs", "POST", JSON.stringify({
+      revision: 1, briefId: revision.passport.briefs[0].id, mode: "agent",
+    }))).json();
+    /** Локальное окно с синтетическими данными. */
+    const window = createTestWindow(origin, html);
+    /** Действия пользователя в истории открытого стиля. */
+    const { click, button, field, edit } = editorControls(window);
+    try {
+      await vi.waitFor(/** Ждёт загрузки библиотеки. */ () => expect(button('[data-style="exchange"]')).toBeDefined());
+      click('[data-style="exchange"]');
+      await vi.waitFor(/** До старта разрешено скачивание пакета. */ () => expect(button("#details [data-download-manifest]").disabled).toBe(false));
+      expect(window.document.querySelector("[data-response-file]")).toBeNull();
+      /** Перехватывает байты до их сохранения браузером на диск. */
+      const createUrl = vi.fn(/** Возвращает адрес локального объекта. */ (_blob: Blob) => "blob:manifest");
+      Object.assign(window.URL, { createObjectURL: createUrl, revokeObjectURL: vi.fn() });
+      /** Заменяет навигацию при скачивании регистрацией клика. */
+      const download = vi.spyOn(window.HTMLAnchorElement.prototype, "click").mockImplementation(/** Оставляет страницу открытой. */ () => undefined);
+      /** Отказ от выдачи пакета с вложением должен сработать до создания файла. */
+      const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+      /** Подменяет только первое чтение попытки, добавляя пример вложения для подтверждения. */
+      const requests = vi.spyOn(window, "fetch").mockResolvedValueOnce(Response.json({
+        attempt: { ...attempt, manifest: { ...manifest, operation: "analysis", inputs: [{ id: "image", recipient: "agent:local", dataBase64: "YQ==" }] } },
+      }));
+      click("[data-download-manifest]");
+      await vi.waitFor(/** Предупреждение называет получателя. */ () => expect(confirm).toHaveBeenCalledWith(expect.stringContaining("agent:local")));
+      expect(createUrl).not.toHaveBeenCalled();
+      expect(download).not.toHaveBeenCalled();
+      confirm.mockReturnValue(true);
+      click("[data-download-manifest]");
+      await vi.waitFor(/** Пакет без вложений скачивается по штатному HTTP-ответу. */ () => expect(download).toHaveBeenCalledOnce());
+      expect(await createUrl.mock.calls[0]![0].text()).toBe(`${JSON.stringify(manifest, null, 2)}\n`);
+
+      click("[data-start-attempt]");
+      await vi.waitFor(/** После старта можно выбирать файл ответа. */ () => expect(field('input[type="file"][data-response-file]')).toBeDefined());
+      edit("[data-brief-subject]", "Ввод во время обмена");
+      /** Выбирает файл и запускает проверку. Размер большого файла подменяется без выделения памяти. */
+      const importFile = (content: string, size?: number) => {
+        /** Локальный файл не должен передавать имя в тело запроса. */
+        const file = new window.File([content], "private-name.json", { type: "application/json" });
+        if (size !== undefined) Object.defineProperty(file, "size", { value: size });
+        /** Считывание файла позволяет проверить ранний отказ по размеру. */
+        const read = vi.spyOn(file, "text");
+        /** Пользовательский выбор в текущем состоянии истории. */
+        const input = field("[data-response-file]");
+        Object.defineProperty(input, "files", { value: [file], configurable: true });
+        input.dispatchEvent(new window.Event("change", { bubbles: true }));
+        click("[data-import-response]");
+        return read;
+      };
+      requests.mockClear();
+      /** Лимит в 32 МиБ проверяется до чтения содержимого и обращения к серверу. */
+      const readOversized = importFile("{}", 32 * 1024 * 1024 + 1);
+      /** Текст диагностики используется для отслеживания следующей ошибки. */
+      const message = () => window.document.querySelector("#message")?.textContent?.trim();
+      await vi.waitFor(/** Показывает действующий предел пользователю. */ () => expect(message()).toContain("32"));
+      expect(readOversized).not.toHaveBeenCalled();
+      expect(requests).not.toHaveBeenCalled();
+      /** Первое сообщение должно смениться ошибкой чтения JSON. */
+      const sizeError = message();
+      importFile("{invalid");
+      await vi.waitFor(/** Дожидается непустой диагностики разбора. */ () => {
+        expect(message()).toBeTruthy();
+        expect(message()).not.toBe(sizeError);
+      });
+      expect(window.document.querySelector('[data-status="succeeded"]')).toBeNull();
+      /** Контрольный растр имеет видимое содержимое и прозрачные углы. */
+      const png = await sharp({ create: { width: 510, height: 510, channels: 4, background: "#226644" } })
+        .extend({ top: 1, left: 1, bottom: 1, right: 1, background: "#00000000" }).png().toBuffer();
+      importFile(JSON.stringify({
+        jobId: manifest.jobId, attemptId: attempt.attemptId, manifestSha256: sha256(canonicalJson(manifest)),
+        provider: "fixture:agent", completedAt: new Date().toISOString(),
+        assets: [{ filename: "result.png", mimeType: "image/png", dataBase64: png.toString("base64"), sha256: sha256(png) }],
+      }));
+      await vi.waitFor(/** Проверяет обновление статуса до перезагрузки страницы. */ () => expect(window.document.querySelector('[data-status="succeeded"]')).not.toBeNull());
+      expect(field("[data-brief-subject]").value).toBe("Ввод во время обмена");
+      expect(JSON.stringify(requests.mock.calls)).not.toContain("private-name.json");
+      /** Открываем свёрнутое задание так же, как при просмотре сохранённой истории. */
+      const job = window.document.querySelector<HTMLDetailsElement>('#details [data-job]')!;
+      job.open = true;
+      /** Скачивание и предпросмотр работают без токена в адресе и без повторного запроса img. */
+      const dataUrl = 'data:image/png;base64,' + png.toString('base64');
+      await vi.waitFor(/** Ждёт загрузки файла с авторизацией. */ () => expect(window.document.querySelector<HTMLImageElement>('#details img[data-asset]')?.src).toBe(dataUrl));
+      /** Ссылка результата содержит исходные байты. */
+      const link = window.document.querySelector<HTMLAnchorElement>('#details a[download="result.png"]');
+      expect(link?.href).toBe(dataUrl);
+      expect(link?.hidden).toBe(false);
+      expect((await fetch(origin + '/api/executions/' + attempt.attemptId + '/assets/result.png')).status).toBe(403);
+    } finally { window.close(); await server.close(); }
+  });
+
   /** Ошибочные данные брифа не меняют сохранённую редакцию и не стирают форму. */
   it("отклоняет неверные размеры, SVG-профиль и повтор ID", /** Выполняет действие текущего тестового сценария. */ async () => {
     /** Изолированный сервер и интерфейс, открытый как пользователем. */
@@ -238,20 +662,8 @@ describe("брифы и импорт паспорта",
     /** DOM браузера выполняет тот же встроенный JavaScript, который получает пользователь. */
     const window = createTestWindow(origin, html);
     try {
-      /** Поле ввода, полученное по селектору формы. */
-      const field = (selector: string) => {
-        /** DOM элемент обязательного поля тестовой формы. */
-        const element = window.document.querySelector(selector) as HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement | null;
-        if (!element) throw new Error(`Поле не найдено: ${selector}`);
-        return element;
-      };
-      /** Нажимает существующую кнопку редактора. */
-      const click = (selector: string) => {
-        /** Кнопка из реально созданной разметки. */
-        const button = window.document.querySelector(selector) as HTMLButtonElement | null;
-        if (!button) throw new Error(`Кнопка не найдена: ${selector}`);
-        button.click();
-      };
+      /** Элементы управления для создания и удаления брифа. */
+      const { field, click, expectBlocked } = editorControls(window);
       await vi.waitFor(/** Выполняет действие текущего тестового сценария. */ () => expect(window.document.querySelector("#createStyle")).not.toBeNull());
       field("#newStyleId").value = "brief-ui";
       field("#newTitle").value = "Проверка брифов";
@@ -259,6 +671,7 @@ describe("брифы и импорт паспорта",
       await vi.waitFor(/** Выполняет действие текущего тестового сценария. */ () => expect(window.document.querySelectorAll("#briefs .brief"), window.document.querySelector("#message")?.textContent ?? "").toHaveLength(1));
       field(".brief [data-brief-subject]").value = "Первый объект";
       click("#addBrief");
+      expectBlocked();
       expect(window.document.querySelectorAll("#briefs .brief")).toHaveLength(2);
       field(".brief:nth-of-type(2) [data-brief-subject]").value = "Второй объект";
       field(".brief:nth-of-type(2) [data-brief-width]").value = "320";
@@ -305,6 +718,7 @@ describe("брифы и импорт паспорта",
       expect(before.executionAttempts.find(/** Находит манифест второго брифа. */ (attempt) => attempt.manifest.briefId === selectedBriefId)?.manifest).toMatchObject({ briefId: selectedBriefId, expected: { width: 320, height: 240 } });
       expect(before.executionAttempts.find(/** Находит манифест первого брифа. */ (attempt) => attempt.manifest.briefId === firstBriefId)?.manifest).toMatchObject({ briefId: firstBriefId, expected: { width: 512, height: 512 } });
       click(".brief:nth-of-type(2) [data-remove-brief]");
+      expectBlocked();
       click("#save");
       await vi.waitFor(/** Выполняет действие текущего тестового сценария. */ () => expect(window.document.querySelector("#message")?.textContent).toContain("Черновик сохранён"));
       /** Актуальные и предыдущие редакции вместе с уже созданным заданием. */
@@ -377,6 +791,7 @@ describe("брифы и импорт паспорта",
       await vi.waitFor(/** Выполняет действие текущего тестового сценария. */ () => expect(window.document.querySelector("[data-conflict]")).not.toBeNull());
       (window.document.querySelector("[data-conflict]") as HTMLButtonElement).click();
       await vi.waitFor(/** Выполняет действие текущего тестового сценария. */ () => expect((window.document.querySelector("#save") as HTMLButtonElement).disabled).toBe(true));
+      editorControls(window).expectBlocked();
       expect((window.document.querySelector(".brief [data-brief-subject]") as HTMLTextAreaElement).value).toBe("Предложенный объект");
       /** Формат SVG должен оставаться выбранным при разрешении конфликта. */
       const svgFormat = window.document.querySelector('[data-brief-original="sound"] [data-brief-format]') as HTMLSelectElement;

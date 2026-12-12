@@ -220,30 +220,50 @@ export const runOpenAiAttempt = async (
   }
 };
 
-/** Сверяет сохранённый ID через Responses API без повторной отправки. */
+/**
+ * Читает результат по сохранённому ID без повторной генерации.
+ * @param store Хранилище попыток, включая итог конкурирующей сверки.
+ * @param dataDirectory Корневой каталог для проверенных файлов результата.
+ * @param snapshot Снимок вызывающей стороны, из которого нужен только ID попытки.
+ * @param apiKey Разрешённый ключ для чтения ещё не принятого ответа.
+ * @returns Уже принятая попытка либо результат импорта после сверки.
+ * @throws Ошибка состояния, отсутствия ID или ключа, запроса либо проверки ответа.
+ */
 export const reconcileOpenAiAttempt = async (
   store: EditorStore,
   dataDirectory: string,
-  attempt: ExecutionAttempt,
+  snapshot: ExecutionAttempt,
   apiKey = "",
 ): Promise<ExecutionAttempt> => {
+  /** Статус и ID ответа могли измениться после открытия истории в браузере. */
+  const attempt = store.getExecutionAttempt(snapshot.attemptId);
+  if (!attempt || attempt.mode !== "openai") throw new Error("Попытка OpenAI не найдена");
+  if (attempt.status === "succeeded") return attempt;
+  if (attempt.status !== "needs-reconciliation") throw new Error("Попытка OpenAI не ожидает сверки");
+  /** Только сохранённый внешний ID разрешает запрос результата. */
   const id = attempt.providerResponseId;
   if (!id) throw new Error("У попытки нет внешнего ID; её нельзя автоматически отправить повторно");
   if (!apiKey) throw new Error("Не задан OPENAI_API_KEY для сверки");
+  /** Чтение существующего ответа не запускает повторную генерацию. */
   const response = await fetch(`${responsesUrl}/${encodeURIComponent(id)}`, { headers: { authorization: `Bearer ${apiKey}` } });
   if (!response.ok) throw new Error(`OpenAI вернул HTTP ${response.status} при сверке`);
+  /** Состояние и результат ранее созданного вызова. */
   let body: OpenAiResponseBody;
   try {
     body = await response.json() as OpenAiResponseBody;
   } catch {
+    /** Повреждённый JSON допускает повторную сверку с тем же внешним ID. */
     const message = "Ответ сверки OpenAI не удалось разобрать; требуется повторная сверка";
     store.updateExecutionAttempt(attempt.attemptId, "needs-reconciliation", { providerResponseId: id, errorMessage: message });
     throw new Error(message);
   }
   if (body.id !== id || body.status !== "completed") throw new Error("Внешний вызов ещё не завершён; повторная отправка запрещена");
+  /** Исходное задание из SQLite определяет ожидаемый профиль и контрольную сумму. */
   const manifest = executionManifestSchema.parse(attempt.manifest);
   try {
+    /** Проверенные изображения, оригиналы и сведения о преобразовании формата. */
     const collected = await collectGeneratedAssets(body.output ?? [], manifest);
+    /** Наблюдения анализа или текстовое сопровождение графического результата. */
     const text = extractResponseText(body);
     return await importExecutionResponse(store, dataDirectory, {
       jobId: manifest.jobId, attemptId: manifest.attemptId, manifestSha256: sha256(canonicalJson(manifest)),
@@ -262,6 +282,7 @@ export const reconcileOpenAiAttempt = async (
       completedAt: new Date().toISOString(),
     });
   } catch (error) {
+    /** Диагностика сохраняется, только пока другая сверка не завершила попытку. */
     const message = error instanceof Error ? error.message : "Сверенный ответ OpenAI не прошёл проверку";
     store.updateExecutionAttempt(attempt.attemptId, "failed", { providerResponseId: id, errorMessage: message });
     throw error;
