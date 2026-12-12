@@ -964,7 +964,13 @@ export class EditorStore {
     );
   }
 
-  /** Меняет состояние попытки и при необходимости сохраняет внешний ID или ошибку. */
+  /**
+   * Атомарно обновляет незавершённую попытку. Запоздалый ответ не меняет итог
+   * и не лишает принятые файлы защиты от очистки при перезапуске.
+   * @param attemptId Идентификатор записи в очереди.
+   * @param status Новое состояние, пока попытка остаётся открытой.
+   * @param details Полученный внешний ID или сообщение об ошибке, если есть.
+   */
   public updateExecutionAttempt(
     attemptId: string,
     status: ExecutionStatus,
@@ -973,6 +979,7 @@ export class EditorStore {
     this.database.prepare(`
       UPDATE execution_attempts SET status = ?, provider_response_id = COALESCE(?, provider_response_id),
       error_message = ?, updated_at = ? WHERE attempt_id = ?
+      AND status IN ('queued', 'running', 'needs-reconciliation')
     `).run(status, details.providerResponseId ?? null, details.errorMessage ?? null, new Date().toISOString(), attemptId);
   }
 

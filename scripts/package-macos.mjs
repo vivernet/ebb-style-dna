@@ -1,3 +1,8 @@
+/**
+ * Собирает приложение и образ диска для Apple Silicon из проверенного манифеста.
+ * @module package-macos
+ * @throws При несовпадении версии, платформы, подписи или состава сборки.
+ */
 import { execFileSync } from "node:child_process";
 import { access, chmod, copyFile, cp, mkdir, readFile, readdir, readlink, realpath, rm, symlink, unlink, writeFile } from "node:fs/promises";
 import { arch, platform } from "node:os";
@@ -8,8 +13,19 @@ import { fileURLToPath } from "node:url";
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 /** Каталог временного app bundle и готовых релизных файлов. */
 const output = resolve(root, "release");
-/** Версия, закреплённая в package.json для текущего релиза. */
+/** Манифест проекта с номером сборки и признаком запрета публикации в npm. */
 const packageJson = JSON.parse(await readFile(join(root, "package.json"), "utf8"));
+/** Три десятичных компонента без ведущих нулей, суффиксов и разделителей пути. */
+const version = packageJson.version;
+if (typeof version !== "string" || !/^(?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*)){2}$/u.test(version)) {
+  throw new Error("Для сборки нужна числовая версия вида X.Y.Z в package.json");
+}
+if (packageJson.private !== true) throw new Error("Для сборки требуется private: true в package.json");
+/** Заметки проверяются до очистки каталога предыдущей сборки. */
+const releaseNotes = await readFile(join(root, "docs/releases", `${version}.md`), "utf8");
+if (releaseNotes.split(/\r?\n/u, 1)[0] !== `# Ebb Style DNA ${version}`) {
+  throw new Error(`Заголовок заметок не соответствует версии ${version}`);
+}
 
 /**
  * Запускает программу без shell-интерпретации и прерывает сборку при ошибке.
@@ -85,7 +101,6 @@ const verifyRuntimeSymlinks = async (directory) => {
 };
 
 if (platform() !== "darwin" || arch() !== "arm64") throw new Error("Сборка релиза разрешена только на Apple Silicon с macOS");
-if (packageJson.version !== "0.9.0" || packageJson.private !== true) throw new Error("Сборка требует версии 0.9.0 и private: true, чтобы запретить npm-публикацию");
 run("pnpm", ["check:runtime-licenses"]);
 await rm(output, { recursive: true, force: true });
 /** Путь к bundle внутри каталога релизных файлов. */
@@ -134,6 +149,7 @@ await copyFile(fixtureSource, join(fixtureDirectory, "visual-observations.json")
 await access(join(fixtureDirectory, "visual-observations.json"));
 /** Удаляет dev-only метаданные из автономного runtime manifest. */
 const runtimeManifest = JSON.parse(await readFile(join(runtime, "package.json"), "utf8"));
+if (runtimeManifest.version !== version) throw new Error("Версия пакета MCP расходится с версией приложения");
 delete runtimeManifest.devDependencies;
 delete runtimeManifest.devEngines;
 delete runtimeManifest.scripts;
@@ -153,16 +169,21 @@ const verifyArchitecture = (path) => {
 };
 
 /**
- * Сверяет минимальную macOS в Info.plist и Mach-O launcher.
+ * Сверяет версию приложения в Info.plist и минимальную macOS в plist и Mach-O.
  * @param {string} bundlePath Путь к app bundle.
  * @returns {void} Завершает проверку без результата.
- * @throws Если plist или бинарник указывает неподдерживаемый deployment target.
+ * @throws Если версия приложения или целевой системы расходится с условиями сборки.
  */
-const verifyMinimumSystem = (bundlePath) => {
+const verifyBundleMetadata = (bundlePath) => {
   /** Путь к метаданным bundle. */
   const plistPath = join(bundlePath, "Contents/Info.plist");
   /** Путь к исполняемому Swift launcher. */
   const launcherPath = join(bundlePath, "Contents/MacOS/EbbStyleDNA");
+  for (const key of ["CFBundleShortVersionString", "CFBundleVersion"]) {
+    /** Номер версии в конкретном поле уже собранного приложения. */
+    const actual = execFileSync("/usr/libexec/PlistBuddy", ["-c", `Print :${key}`, plistPath], { encoding: "utf8" }).trim();
+    if (actual !== version) throw new Error(`${key} должен быть ${version}, получено ${actual}`);
+  }
   /** Минимальная версия системы, объявленная в plist. */
   const plistMinimum = execFileSync("/usr/libexec/PlistBuddy", ["-c", "Print :LSMinimumSystemVersion", plistPath], { encoding: "utf8" }).trim();
   if (plistMinimum !== "26.5.2") throw new Error(`LSMinimumSystemVersion должен быть 26.5.2, получено ${plistMinimum}`);
@@ -194,15 +215,15 @@ const plist = `<?xml version="1.0" encoding="UTF-8"?>
 <key>CFBundleIdentifier</key><string>com.vivernet.ebb-style-dna</string>
 <key>CFBundleName</key><string>Ebb Style DNA</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>${packageJson.version}</string>
-<key>CFBundleVersion</key><string>${packageJson.version}</string>
+<key>CFBundleShortVersionString</key><string>${version}</string>
+<key>CFBundleVersion</key><string>${version}</string>
 <key>LSMinimumSystemVersion</key><string>26.5.2</string>
 <key>LSArchitecturePriority</key><array><string>arm64</string></array>
 <key>NSHighResolutionCapable</key><true/>
 </dict></plist>
 `;
 await writeFile(join(contents, "Info.plist"), plist, "utf8");
-verifyMinimumSystem(app);
+verifyBundleMetadata(app);
 // Добавляем ad-hoc подпись всему bundle для проверки его целостности. Она не
 // заменяет Developer ID и нотариализацию; Gatekeeper всё ещё требует разрешить app.
 run("codesign", ["--force", "--deep", "--sign", "-", app]);
@@ -230,7 +251,7 @@ await cp(app, dmgApp, { recursive: true, verbatimSymlinks: true });
 run("codesign", ["--force", "--deep", "--sign", "-", dmgApp]);
 run("codesign", ["--verify", "--deep", "--strict", "--verbose=2", dmgApp]);
 await copyFile(join(root, "LICENSE"), join(dmgRoot, "LICENSE.txt"));
-await copyFile(join(root, "docs/releases/0.9.0.md"), join(dmgRoot, "Release notes.md"));
+await writeFile(join(dmgRoot, "Release notes.md"), releaseNotes, "utf8");
 /** Каталог лицензий и upstream notices, поставляемых рядом с установщиком. */
 const notices = join(dmgRoot, "Third-party notices");
 await mkdir(notices, { recursive: true });
@@ -250,7 +271,7 @@ await cp(join(root, "licenses"), join(notices, "licenses"), { recursive: true })
 const nodeDistribution = resolve(dirname(process.execPath), "..");
 await copyFile(join(nodeDistribution, "LICENSE"), join(notices, "Node.js LICENSE"));
 await writeFile(join(dmgRoot, "Установка.txt"), [
-  "Ebb Style DNA 0.9.0 — macOS 26.5.2+ для Apple Silicon.",
+  `Ebb Style DNA ${version} — macOS 26.5.2+ для Apple Silicon.`,
   "Перетащите приложение в Applications и откройте его.",
   "Сборка не подписана Developer ID и не нотарифицирована.",
   "При блокировке Gatekeeper откройте System Settings → Privacy & Security и подтвердите Open Anyway для этого приложения.",
@@ -258,10 +279,11 @@ await writeFile(join(dmgRoot, "Установка.txt"), [
   "OpenAI API key хранится в macOS Keychain. Использование OPENAI_API_KEY из окружения требует отдельного согласия в приложении.",
 ].join("\n") + "\n", "utf8");
 /** Стабильное имя самостоятельной Apple Silicon поставки. */
-const dmgName = `Ebb-Style-DNA-${packageJson.version}-macos-arm64.dmg`;
+const dmgName = `Ebb-Style-DNA-${version}-macos-arm64.dmg`;
 /** Полный путь к образу установки. */
 const dmgPath = join(output, dmgName);
 run("hdiutil", ["create", "-volname", "Ebb Style DNA", "-srcfolder", dmgRoot, "-ov", "-format", "UDZO", dmgPath]);
+run("hdiutil", ["verify", dmgPath]);
 /** Временная точка монтирования собранного DMG для проверки содержимого. */
 const verifyMount = join(output, "dmg-verify");
 await mkdir(verifyMount, { recursive: true });
@@ -270,7 +292,7 @@ try {
   /** Копия приложения, смонтированная непосредственно из итогового DMG. */
   const mountedApp = join(verifyMount, "Ebb Style DNA.app");
   run("codesign", ["--verify", "--deep", "--strict", "--verbose=2", mountedApp]);
-  verifyMinimumSystem(mountedApp);
+  verifyBundleMetadata(mountedApp);
   verifyArchitecture(join(mountedApp, "Contents/Resources/node"));
   verifyArchitecture(join(mountedApp, "Contents/MacOS/EbbStyleDNA"));
 } finally {
@@ -281,4 +303,5 @@ await rm(verifyMount, { recursive: true, force: true });
 /** SHA-256 строка с именем файла для переносимой проверки после загрузки. */
 const checksum = execFileSync("shasum", ["-a", "256", dmgName], { cwd: output, encoding: "utf8" });
 await writeFile(`${dmgPath}.sha256`, checksum, "utf8");
+run("shasum", ["-a", "256", "-c", `${dmgName}.sha256`], { cwd: output });
 process.stdout.write(`Созданы ${dmgPath} и SHA-256 checksum.\n`);

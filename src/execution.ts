@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { mkdir, readFile, readdir, rm, rmdir, writeFile } from "node:fs/promises";
+import { mkdir, open, readFile, readdir, rm, rmdir, type FileHandle } from "node:fs/promises";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import { z } from "zod";
 import { EditorStore, type ExecutionAttempt, type ExecutionStatus } from "./editor-store.js";
@@ -440,13 +440,51 @@ export const enqueueExecution = async (
   return result;
 };
 
-/** Проверяет и принимает ответ, сохраняя растры рядом с базой. */
+/** Последний ожидаемый импорт для каждого ID. Разные попытки выполняются независимо. */
+const pendingImports = new Map<string, Promise<void>>();
+
+/**
+ * Последовательно принимает ответы одной попытки, включая откат неудачной записи.
+ * @param store Хранилище с единственным владельцем каталога данных.
+ * @param dataDirectory Каталог базы и файлов исполнения.
+ * @param input Полученный конверт ответа.
+ * @returns Принятый результат или сохранённый результат совпадающего повтора.
+ * @throws При неверном ответе, конфликте или ошибке сохранения.
+ */
 export const importExecutionResponse = async (
   store: EditorStore,
   dataDirectory: string,
   input: unknown,
 ): Promise<ExecutionAttempt> => {
+  /** Снимок входных данных до ожидания очереди. */
   const response = executionResponseSchema.parse(input);
+  /** Завершение предыдущего импорта, включая очистку его файлов. */
+  const previous = pendingImports.get(response.attemptId);
+  /** Следующий запрос ждёт освобождения очереди независимо от успеха текущего. */
+  const { promise, resolve: release } = Promise.withResolvers<void>();
+  pendingImports.set(response.attemptId, promise);
+  try {
+    await previous;
+    return await acceptExecutionResponse(store, dataDirectory, response);
+  } finally {
+    if (pendingImports.get(response.attemptId) === promise) pendingImports.delete(response.attemptId);
+    release();
+  }
+};
+
+/**
+ * Проверяет ответ относительно актуального состояния попытки после ожидания очереди.
+ * @param store Хранилище редактора.
+ * @param dataDirectory Родитель каталога результатов.
+ * @param response Ответ, прошедший проверку схемы.
+ * @returns Результат после проверки файлов и фиксации в SQLite.
+ * @throws При расхождении с манифестом или ошибке сохранения.
+ */
+const acceptExecutionResponse = async (
+  store: EditorStore,
+  dataDirectory: string,
+  response: ExecutionResponse,
+): Promise<ExecutionAttempt> => {
   const attempt = store.getExecutionAttempt(response.attemptId);
   if (!attempt) throw new Error("Попытка не найдена");
   if (attempt.mode === "openai" && (response.provider !== "openai:responses" || !response.providerResponseId)) {
@@ -596,19 +634,6 @@ export const importExecutionResponse = async (
     }
     if (transform.alphaMismatchPixels !== 0 || transform.alphaBoundsDeltaPx !== 0) throw new Error("Преобразование изменило альфа-границу");
   }
-  const createdFiles: string[] = [];
-  for (const asset of [...sourceAssets, ...assets]) {
-    await mkdir(resolve(dataDirectory, "results", response.attemptId), { recursive: true });
-    try {
-      await writeFile(asset.path, asset.bytes, { flag: "wx" });
-      createdFiles.push(asset.path);
-    }
-    catch (error) {
-      if (!(error instanceof Error && "code" in error && error.code === "EEXIST")) throw error;
-      const saved = await readFile(asset.path);
-      if (sha256(saved) !== asset.sha256) throw new Error(`В каталоге результата уже есть другой файл ${asset.filename}`);
-    }
-  }
   const publicAssets: PublicExecutionAsset[] = assets.map(function omitBinaryBytes(asset) {
     const { bytes: _bytes, ...metadata } = asset;
     return metadata;
@@ -618,7 +643,32 @@ export const importExecutionResponse = async (
     const { bytes: _bytes, ...metadata } = asset;
     return metadata;
   });
+  /** Записываем проверенные исходники и результаты только после подготовки метаданных. */
+  const pendingFiles = [...sourceAssets, ...assets];
+  if (pendingFiles.length) await mkdir(directory, { recursive: true });
+  /** Откат вправе удалить только файлы, созданные этим импортом. */
+  const createdFiles: string[] = [];
   try {
+    for (const asset of pendingFiles) {
+      /** Эксклюзивное создание отличает новый файл от существующего с тем же именем. */
+      let file: FileHandle;
+      try {
+        file = await open(asset.path, "wx");
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+        /** Ранее сохранённый файл можно использовать только при совпадении байтов. */
+        const saved = await readFile(asset.path);
+        if (sha256(saved) !== asset.sha256) throw new Error(`В каталоге результата уже есть другой файл ${asset.filename}`);
+        continue;
+      }
+      // При нехватке места на диске даже первая запись может оставить неполный файл.
+      createdFiles.push(asset.path);
+      try {
+        await file.writeFile(asset.bytes);
+      } finally {
+        await file.close();
+      }
+    }
     return store.acceptExecutionResult(response.attemptId, responseHash, {
       ...response, assets: publicAssets, sourceAssets: publicSourceAssets,
       ...(response.parentAsset ? { parentAsset: {
@@ -627,10 +677,16 @@ export const importExecutionResponse = async (
       } } : {}),
     });
   } catch (error) {
-    await Promise.all(createdFiles.map(
-      /** Удаляет файл, если база данных отклонила результат. */
+    /** Дожидаемся всех удалений до запуска следующего импорта в этой очереди. */
+    const cleanup = await Promise.allSettled(createdFiles.map(
+      /** Удаляет новый файл после ошибки записи или отказа базы данных. */
       (path) => rm(path, { force: true }),
     ));
+    for (const result of cleanup) {
+      if (result.status === "rejected") {
+        throw new AggregateError([error, result.reason], "Не удалось полностью удалить файлы отклонённого импорта");
+      }
+    }
     throw error;
   }
 };

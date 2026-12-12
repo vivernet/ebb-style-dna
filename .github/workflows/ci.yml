@@ -22,6 +22,17 @@ jobs:
       - name: Confirm Node.js architecture
         run: node -e 'if (process.platform !== "darwin" || process.arch !== "arm64") process.exit(1)'
       - run: pnpm package:macos
+      - name: Verify the versioned installer and checksum
+        id: installer
+        run: |
+          version=$(node -p "require('./package.json').version")
+          dmg="Ebb-Style-DNA-${version}-macos-arm64.dmg"
+          cd release
+          test -s "$dmg"
+          test -s "$dmg.sha256"
+          test "$(shasum -a 256 "$dmg")" = "$(cat "$dmg.sha256")"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "dmg=$dmg" >> "$GITHUB_OUTPUT"
       - name: Verify app minimum OS and architecture
         run: |
           app="release/Ebb Style DNA.app"
@@ -30,6 +41,8 @@ jobs:
           test "$(lipo -archs "$app/Contents/MacOS/EbbStyleDNA")" = "arm64"
       - uses: actions/upload-artifact@v4
         with:
-          name: ebb-style-dna-macos-arm64-${{ github.sha }}
-          path: release/Ebb-Style-DNA-0.9.0-macos-arm64.dmg*
+          name: ebb-style-dna-${{ steps.installer.outputs.version }}-macos-arm64-${{ github.sha }}
+          path: |
+            release/${{ steps.installer.outputs.dmg }}
+            release/${{ steps.installer.outputs.dmg }}.sha256
           if-no-files-found: error
