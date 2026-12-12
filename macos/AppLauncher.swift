@@ -96,6 +96,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var window: NSWindow?
     /** Строка текущего состояния запуска локального сервера. */
     private var statusLabel: NSTextField?
+    /** Подсказка для текущего состояния запуска. */
+    private var helpLabel: NSTextField?
     /** Кнопка открытия браузерного редактора. */
     private var openButton: NSButton?
     /** Дочерний процесс Node.js, завершаемый вместе с приложением. */
@@ -142,22 +144,46 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let process = serverProcess, process.isRunning { process.terminate() }
     }
 
-    /** Строит минимальное окно управления локальным редактором. */
+    /** Строит окно управления локальным редактором. */
     private func buildWindow() {
         /** Окно приложения с кнопками запуска браузера и завершения. */
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 440, height: 190), styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 500, height: 264), styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
         window.title = "Ebb Style DNA"
         window.center()
+        /** Шапка в цвете локального редактора. */
+        let header = NSView(frame: NSRect(x: 0, y: 198, width: 500, height: 66))
+        header.wantsLayer = true
+        header.layer?.backgroundColor = NSColor(srgbRed: 0.075, green: 0.24, blue: 0.20, alpha: 1).cgColor
+        /** Многослойный знак паспорта. */
+        let icon = NSImageView(frame: NSRect(x: 24, y: 17, width: 32, height: 32))
+        icon.image = NSImage(systemSymbolName: "square.3.layers.3d", accessibilityDescription: nil)
+        icon.imageScaling = .scaleProportionallyUpOrDown
+        icon.contentTintColor = NSColor(srgbRed: 0.74, green: 0.89, blue: 0.78, alpha: 1)
+        header.addSubview(icon)
+        /** Заголовок остаётся читаемым в светлой и тёмной темах. */
+        let title = NSTextField(labelWithString: "Ebb Style DNA")
+        title.frame = NSRect(x: 68, y: 19, width: 390, height: 28)
+        title.font = .systemFont(ofSize: 20, weight: .semibold)
+        title.textColor = .white
+        header.addSubview(title)
+        window.contentView?.addSubview(header)
         /** Метка статуса, обновляемая после запуска и health-проверки. */
-        let label = NSTextField(labelWithString: "Запуск локального редактора…")
-        label.frame = NSRect(x: 24, y: 128, width: 392, height: 24)
+        let label = NSTextField(wrappingLabelWithString: "Запускаем локальный редактор…")
+        label.frame = NSRect(x: 24, y: 132, width: 452, height: 46)
+        label.font = .systemFont(ofSize: 17, weight: .semibold)
+        /** Объяснение следующего действия до первого ответа сервера. */
+        let help = NSTextField(wrappingLabelWithString: "Дождитесь открытия браузера. Все паспорта хранятся на этом Mac.")
+        help.frame = NSRect(x: 24, y: 68, width: 452, height: 60)
+        help.textColor = .secondaryLabelColor
+        window.contentView?.addSubview(help)
         /** Кнопка открытия браузерного редактора после готовности сервера. */
         let open = NSButton(title: "Открыть редактор", target: self, action: #selector(openEditor))
-        open.frame = NSRect(x: 24, y: 70, width: 180, height: 34)
+        open.frame = NSRect(x: 302, y: 20, width: 178, height: 34)
+        open.keyEquivalent = "\r"
         open.isEnabled = false
         /** Кнопка штатного завершения приложения и локального сервера. */
         let quit = NSButton(title: "Завершить", target: NSApplication.shared, action: #selector(NSApplication.terminate(_:)))
-        quit.frame = NSRect(x: 214, y: 70, width: 100, height: 34)
+        quit.frame = NSRect(x: 20, y: 20, width: 112, height: 34)
         window.contentView?.addSubview(label)
         window.contentView?.addSubview(open)
         window.contentView?.addSubview(quit)
@@ -165,6 +191,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApplication.shared.activate(ignoringOtherApps: true)
         self.window = window
         self.statusLabel = label
+        self.helpLabel = help
         self.openButton = open
     }
 
@@ -274,7 +301,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 /** Успешный HTTP ответ подтверждает готовность локального сервера. */
                 if let response = response as? HTTPURLResponse, response.statusCode == 200, data != nil {
                     self.selfTestLog("health check passed")
-                    self.statusLabel?.stringValue = "Локальный редактор готов. Данные хранятся на этом Mac."
+                    self.statusLabel?.stringValue = "Локальный редактор готов"
+                    self.helpLabel?.stringValue = "Работайте в браузере. Если вкладка закрылась, откройте её снова. Перед выходом сохраните изменения и нажмите «Завершить»."
                     self.openButton?.isEnabled = true
                     if self.isSelfTest { self.finishSelfTest() }
                     else { self.openBrowser() }
@@ -304,6 +332,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         editorURL = nil
         selfTestLog("failed: \(message)")
         statusLabel?.stringValue = message
+        helpLabel?.stringValue = "Завершите приложение и откройте его снова. Если ошибка повторится, проверьте установку приложения."
         openButton?.isEnabled = false
         if isSelfTest { finishSelfTest() }
         else { stopServer() }

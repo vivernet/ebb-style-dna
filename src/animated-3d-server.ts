@@ -1,3 +1,4 @@
+import { baseStyles, brandMark } from "./ui-kit.js";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { link, readFile, realpath, stat, unlink, writeFile } from "node:fs/promises";
@@ -71,15 +72,44 @@ const renderHarnessPage = (reportToken: string): string => `<!doctype html>
 <html lang="ru">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Plan-8 · анимационный слот</title>
+<title>Сравнение анимации · Ebb Style DNA</title>
 <style>
-*{box-sizing:border-box}body{margin:0;background:#111720;color:#ecf0f3;font:15px/1.45 system-ui,sans-serif}header,main{max-width:1180px;margin:auto;padding:18px}header{display:flex;align-items:center;justify-content:space-between;gap:14px}h1{font-size:21px;margin:0}button{border:0;border-radius:8px;padding:12px 22px;background:#d49b44;color:#10151d;font:700 16px system-ui;cursor:pointer}button:disabled{opacity:.5;cursor:wait}.badge{color:#ffd27c}.grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}.panel{background:#202b38;border:1px solid #3c4b5c;border-radius:12px;padding:12px;min-width:0}.panel h2{font-size:16px;margin:0 0 8px}.stage{width:min(100%,256px);aspect-ratio:1/2;margin:auto;background-color:#080c11;background-image:linear-gradient(45deg,#26313c 25%,transparent 25%),linear-gradient(-45deg,#26313c 25%,transparent 25%),linear-gradient(45deg,transparent 75%,#26313c 75%),linear-gradient(-45deg,transparent 75%,#26313c 75%);background-size:16px 16px;background-position:0 0,0 8px,8px -8px,-8px 0;overflow:hidden}.stage img,.stage canvas{display:block;width:100%;height:100%;object-fit:contain}.status{white-space:pre-wrap;background:#202b38;border-radius:8px;padding:12px;margin:14px 0;font:13px/1.5 ui-monospace,monospace}.small{color:#aebdcb;font-size:12px}.summary{display:flex;gap:12px;align-items:center}.report{color:#9ed7ae}@media(max-width:700px){.grid{grid-template-columns:1fr}header{align-items:flex-start;flex-direction:column}}
+${baseStyles}
+main{max-width:1060px;display:grid;grid-template-columns:1fr;gap:16px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.stage{display:grid;place-items:center;background:radial-gradient(ellipse,#344c46,#162e2b);border-radius:10px}
+canvas{display:block;width:min(100%,256px);height:auto;aspect-ratio:1/2}
+.hero p{margin-block:8px}
+#report:empty{display:none}
+#metrics{white-space:pre-wrap;max-height:340px;overflow:auto;margin-top:12px}
+@media(max-width:700px){main{padding:16px 12px}.grid{gap:8px}section{padding:10px}h3{font-size:.96rem}}
 </style>
 <script type="importmap">{"imports":{"three":"/vendor/three/build/three.module.js"}}</script>
 </head>
 <body>
-<header><div><h1>Plan-8 · локальный слот</h1><div class="small">Одно событие WIN запускает два способа показа клипа lantern-swing.</div></div><div class="summary"><button id="win" disabled>WIN</button><span class="badge">Stake Engine: отложено</span></div></header>
-<main><div class="grid"><section class="panel"><h2>Пререндер · 48 кадров PNG</h2><div class="stage"><canvas id="sprite" width="512" height="1024" aria-label="Пререндеренная анимация"></canvas></div></section><section class="panel"><h2>GLB · воспроизведение в браузере</h2><div class="stage"><canvas id="model" width="512" height="1024"></canvas></div></section></div><pre id="status" class="status">Загрузка манифеста…</pre><div id="report" class="small report"></div></main>
+<header><div>${brandMark}<h1>Ebb Style DNA</h1><span>Стенд анимации</span></div></header>
+<main>
+<div class="hero">
+  <span class="eyebrow">Локальная проверка · lantern-swing</span>
+  <h2>Сравните два способа показа анимации</h2>
+  <p>Нажмите WIN один раз. Сначала оба варианта проиграются вместе, затем стенд измерит каждый по очереди. Оставьте вкладку открытой на переднем плане до сохранения отчёта.</p>
+  <div class="bar"><button class="primary" id="win" disabled>WIN · Начать сравнение</button><span id="status" role="status">Загружаем данные…</span></div>
+</div>
+<div id="report" class="hint" role="status"></div>
+<details id="rawReport" hidden><summary>Показатели и условия проверки</summary><pre id="metrics"></pre></details>
+<div class="grid">
+  <section><h3>PNG · 48 кадров</h3><div class="stage"><canvas id="sprite" width="512" height="1024" aria-label="Готовые кадры PNG"></canvas></div></section>
+  <section><h3>GLB · 3D-модель</h3><div class="stage"><canvas id="model" width="512" height="1024" aria-label="Воспроизведение модели GLB"></canvas></div></section>
+</div>
+</main>
+<script>
+function showSetupError(){
+  document.getElementById("win").disabled=true;
+  document.getElementById("status").textContent="Не удалось запустить стенд. Проверьте локальный сервер и поддержку WebGL 2, затем обновите страницу.";
+}
+addEventListener("unhandledrejection",showSetupError);
+addEventListener("error",showSetupError);
+</script>
 <script type="module">
 import * as THREE from "/vendor/three/build/three.module.js";
 import { GLTFLoader } from "/vendor/three/examples/jsm/loaders/GLTFLoader.js";
@@ -133,10 +163,12 @@ const saveReport=async()=>{
   const report={schemaVersion:"1.1",event:"WIN",userAgent:navigator.userAgent,platform:navigator.platform||"unknown",hostOs:data.host.os,hostOsRelease:data.host.release,hostArchitecture:data.host.architecture,hostCpuModel:data.host.cpuModel,viewport:{width:innerWidth,height:innerHeight},cpuCores:navigator.hardwareConcurrency||1,methods:{glb:{loadMs:glbLoadMs,payloadBytes:glbPayload,p95FrameMs:glbFrameP95},prerender:{loadMs:prerenderLoadMs,payloadBytes:prerenderPayload,p95FrameMs:prerenderFrameP95}},frameSampleCount:{glb:rafSamples.glb.length,prerender:rafSamples.prerender.length},assetPayloadBytes:totalPayload,harnessPayloadBytes:data.harnessPayloadBytes,gpu,graphicsBackend,budgets,blockReasons,recordedAt:new Date().toISOString()};
   const response=await fetch("/api/report",{method:"POST",headers:{"content-type":"application/json","x-ebb-report-token":reportToken},body:JSON.stringify(report)});
   const result=await response.json();if(!response.ok)throw new Error(result.error||"Не удалось сохранить отчёт");
-  reportNode.textContent="Отчёт сохранён. p95 GLB "+displayMs(glbFrameP95).toFixed(2)+" мс; PNG "+displayMs(prerenderFrameP95).toFixed(2)+" мс.";status.textContent=JSON.stringify(report,null,2);button.disabled=false
+  reportNode.textContent="Отчёт сохранён. p95 GLB "+displayMs(glbFrameP95).toFixed(2)+" мс; PNG "+displayMs(prerenderFrameP95).toFixed(2)+" мс.";status.textContent=blockReasons.length?"Есть превышения. "+blockReasons.join(" "):"Проверка завершена. Все показатели в пределах лимитов.";
+  document.getElementById("metrics").textContent=JSON.stringify(report,null,2);
+  document.getElementById("rawReport").hidden=false
 };
-button.addEventListener("click",async()=>{if(loaded){button.disabled=true;status.textContent="Обе ветки уже измерены для этого WIN события.";return}button.disabled=true;const eventStart=performance.now();status.textContent="Событие WIN: загружаю и декодирую обе ветки…";const afterPaint=()=>new Promise((resolve)=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));const modelPromise=loadModel().then(async(gltf)=>{scene.add(gltf.scene);mixer=new THREE.AnimationMixer(gltf.scene);const clip=gltf.animations.find((item)=>item.name===data.manifest.animation.clipName);if(!clip)throw new Error("GLB не содержит lantern-swing");mixer.clipAction(clip).setLoop(THREE.LoopRepeat,Infinity).play();mixer.setTime(Math.max(0,(performance.now()-eventStart)/1000)%data.manifest.animation.durationSeconds);renderer.render(scene,camera);await afterPaint();data.lastLoads.glb=performance.now()-eventStart;return gltf});const framePromises=data.manifest.artifacts.frames.map((artifact)=>loadImage(artifact.path));const firstImagePromise=framePromises[0].then(async(firstImage)=>{images[0]=firstImage;frameIndex=0;lastRenderedFrame=0;spriteContext.drawImage(firstImage,0,0,sprite.width,sprite.height);await afterPaint();data.lastLoads.prerender=performance.now()-eventStart;return firstImage});const imagePromise=Promise.all(framePromises).then((decodedImages)=>{images=decodedImages;return decodedImages});try{await Promise.all([modelPromise,firstImagePromise,imagePromise]);loaded=true;eventTimestamp=eventStart;status.textContent="WIN принят; синхронный предпросмотр длится один полный цикл, затем начинаются серверно проверяемые прогоны.";await preview();glbP95=await measure("glb");const prerenderP95=await measure("prerender");await saveReport(glbP95,prerenderP95)}catch(error){button.disabled=false;status.textContent=String(error)}});
-button.disabled=false;status.textContent="Готов к событию WIN.";
+button.addEventListener("click",async()=>{if(loaded){button.disabled=true;status.textContent="Обе ветки уже измерены для этого WIN события.";return}button.disabled=true;const eventStart=performance.now();status.textContent="Событие WIN: загружаю и декодирую обе ветки…";const afterPaint=()=>new Promise((resolve)=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));const modelPromise=loadModel().then(async(gltf)=>{scene.add(gltf.scene);mixer=new THREE.AnimationMixer(gltf.scene);const clip=gltf.animations.find((item)=>item.name===data.manifest.animation.clipName);if(!clip)throw new Error("GLB не содержит lantern-swing");mixer.clipAction(clip).setLoop(THREE.LoopRepeat,Infinity).play();mixer.setTime(Math.max(0,(performance.now()-eventStart)/1000)%data.manifest.animation.durationSeconds);renderer.render(scene,camera);await afterPaint();data.lastLoads.glb=performance.now()-eventStart;return gltf});const framePromises=data.manifest.artifacts.frames.map((artifact)=>loadImage(artifact.path));const firstImagePromise=framePromises[0].then(async(firstImage)=>{images[0]=firstImage;frameIndex=0;lastRenderedFrame=0;spriteContext.drawImage(firstImage,0,0,sprite.width,sprite.height);await afterPaint();data.lastLoads.prerender=performance.now()-eventStart;return firstImage});const imagePromise=Promise.all(framePromises).then((decodedImages)=>{images=decodedImages;return decodedImages});try{await Promise.all([modelPromise,firstImagePromise,imagePromise]);loaded=true;eventTimestamp=eventStart;status.textContent="Показываем один цикл. Затем начнутся измерения.";await preview();glbP95=await measure("glb");const prerenderP95=await measure("prerender");await saveReport(glbP95,prerenderP95)}catch(error){button.disabled=true;status.textContent="Проверка прервана. Проверьте файлы и перезапустите стенд. "+String(error)}});
+button.disabled=false;status.textContent="Можно начать сравнение.";
 </script>
 </body>
 </html>`;

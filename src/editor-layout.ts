@@ -1,60 +1,16 @@
+import { baseStyles, brandMark, paperArt } from "./ui-kit.js";
+
 /** Статическая разметка и оформление редактора. Все пользовательские данные подставляются при открытии формы. */
 export const editorLayout: string = `  <style>
-    :root{font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#172e29;background:#f4f6f3;--accent:#176647;--line:#dce4dd;--muted:#586a63}
-    *{box-sizing:border-box;min-width:0}
-    body,h1,h2,h3,p,figure,pre{margin:0}
-    body{overflow-wrap:anywhere}
-    h1,h2,h3{letter-spacing:-.025em;line-height:1.25}
-    h1,h3{font-size:1.12rem}
-    h2{font-size:1.36rem}
-    a{color:var(--accent);text-underline-offset:3px}
-    header{background:#133d34;color:white}
-    header>div,main{max-width:1360px;margin:auto;padding:0 32px}
-    header>div,.bar,.actions,.row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
-    header>div{min-height:68px;padding-block:12px}
-    header a{margin-left:auto;color:white;font-size:.92rem;text-decoration:none}
-    header a:hover{text-decoration:underline}
-    header svg{width:32px}
-    header span{color:#c3d9cf;border-left:1px solid #477065;padding-left:14px}
-    main{display:grid;grid-template-columns:296px minmax(0,1fr);gap:24px;padding-block:28px 80px;align-items:start}
-    nav,.stack,#editor{display:grid;gap:16px}
-    section,.card{border:1px solid var(--line);border-radius:16px;background:white;padding:22px;box-shadow:0 2px 3px #18382904}
-    nav section,nav .card{padding:18px}
-    section>*+*,.card>*+*,.fields>*+*{margin-top:14px}
-    .bar{justify-content:space-between}
-    .row{align-items:flex-start}
-    .row>*{flex:1 1 152px}
-    .actions{gap:8px}
-    .actions label{flex:1 1 235px}
-    label,button{font-weight:550;font-size:.91rem}
-    label{display:block}
-    input,select,textarea,button{font:inherit;color:inherit;background:white;border-radius:8px;border:1px solid #bfcfc5;max-width:100%}
-    input,select,textarea{width:100%;margin-top:5px;font-weight:400;padding:9px 10px;display:block}
-    textarea{min-height:72px;resize:vertical;line-height:1.45}
-    input[type=checkbox],input[type=radio]{display:inline-block;width:16px;height:16px;accent-color:var(--accent);margin:0 7px 0 0;vertical-align:-3px}
-    input[type=file]{font-size:.84rem;padding:6px}
-    input[readonly]{background:#edf1ee;color:var(--muted)}
-    button,input::file-selector-button{cursor:pointer;font-size:.9rem;font-weight:600;line-height:1.35;padding:9px 13px}
-    input::file-selector-button{border:0;background:#e6f0e9;border-radius:5px;color:#23483f;font-size:inherit;padding:5px 8px}
-    button:hover:enabled,.item[aria-current]{background:#e8f4ec;border-color:#94baa3}
-    button.primary{background:var(--accent);border-color:var(--accent);color:white}
-    button.primary:hover:enabled{background:#104c36}
-    button:disabled{opacity:.5;cursor:default}
-    button.link{border:0;padding:5px 2px;background:none;color:var(--accent)}
-    button.remove{color:#9e3f31;font-weight:500;font-size:.86rem}
-    :focus-visible{outline:3px solid #539bde;outline-offset:3px}
-    summary{cursor:pointer;font-weight:600}
-    summary::marker{color:var(--accent)}
+    ${baseStyles}
     .item{display:block;text-align:left;width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:9px}
     .item+.item{margin-top:6px}
     .item strong{font-size:.97rem}
     #library{max-height:42vh;overflow:auto;padding:4px;margin-inline:-4px}
-    .muted,figcaption,.item span{color:var(--muted);font-size:.9rem;font-weight:400}
-    .badge{display:inline-block;color:#18563a;background:#e6f3e7;font-size:.82rem;font-weight:600;border-radius:20px;padding:4px 10px}
+    .item span{color:var(--muted);font-size:.9rem;font-weight:400}
     .unknown,.badge[data-changed]{color:#84460f;background:#fff2dc}
     .unknown{padding:8px;border-radius:6px}
-    .error{color:#a42626;white-space:pre-wrap}
-    #notice{position:fixed;inset:auto 18px 18px auto;max-width:min(470px,calc(100% - 36px));padding:14px 18px;background:#183c32;color:#fff;box-shadow:0 4px 16px #16332430;border-radius:12px;display:flex;gap:12px;align-items:start;z-index:3}
+    #notice{position:fixed;inset:auto auto 18px 18px;max-width:min(470px,calc(100% - 36px));padding:14px 18px;background:#183c32;color:#fff;box-shadow:0 4px 16px #16332430;border-radius:12px;display:flex;gap:12px;align-items:start;z-index:3}
     #notice.error{background:#892f28}
     #notice button{border:0;background:none;color:white;padding:0 3px;font-size:1.2rem}
     #message{max-height:30vh;overflow:auto}
@@ -69,24 +25,18 @@ export const editorLayout: string = `  <style>
     #comparison .row{align-items:stretch}
     #comparison pre{flex-basis:230px}
     #comparison h3{margin:16px 0 8px;font-size:1rem}
-    .section-links{display:flex;gap:18px;flex-wrap:wrap;font-size:.9rem}
-    .section-links a{text-decoration:none;font-weight:600}
-    .section-links a:hover{text-decoration:underline}
     .separator{border-top:1px solid var(--line);padding-top:18px}
     [id]{scroll-margin-top:16px}
     img{max-width:100%;object-fit:contain}
     pre{white-space:pre-wrap;font-size:.89rem;background:#edf1ed;padding:12px;border-radius:8px}
-    .hide,[hidden]{display:none!important}
     @media(max-width:850px){
       main{grid-template-columns:minmax(0,1fr);gap:16px;padding:16px 14px 80px}
       header>div{padding-inline:16px;gap:8px}
-      header span{display:none}
       section,.card,nav section,nav .card{padding:15px}
       .rule,.evidence,.conflict{padding:12px}
       .row>*{flex-basis:140px}
       .bar{gap:8px}
       header a{font-size:.84rem}
-      .section-links{gap:12px}
     }
     nav details[open]>*+*{margin-top:12px}
     #welcome{padding:0;background:#fff;overflow:hidden}
@@ -102,7 +52,7 @@ export const editorLayout: string = `  <style>
     .study-shortcut{width:100%;background:#eef6ef;color:var(--accent)}
     main:has(#welcome:not(.hide)) .study-shortcut{display:none}
     #workspace[aria-busy=true]{cursor:progress}
-    #ruleHelp:has(+ #rules .muted){display:none}
+    #ruleHelp:has(+ #rules [data-no-rules]){display:none}
     @media(max-width:1060px){.cover{grid-template-columns:1.5fr 1fr}}
     @media(max-width:850px){main:has(#welcome:not(.hide)) .stack{grid-row:1}}
     @media(max-width:580px){
@@ -134,48 +84,106 @@ export const editorLayout: string = `  <style>
     label.suggestion{cursor:pointer}
     .suggestion:has(:checked){background:#eaf5e9;border-color:#629476}
     .suggestion>span:last-child{display:block;color:#43554e;margin-top:5px}
+    .start-path{margin-top:20px}
+    #editor .passport-head{padding:0;overflow:hidden}
+    .passport-head .hero{border:0;border-radius:0;padding:16px 24px;flex-wrap:nowrap}
+    .passport-head .badge{background:white}
+    .passport-head svg{filter:drop-shadow(0 5px 6px #143d3420)}
+    .steps{display:flex;margin:0;padding:10px;gap:6px}
+    .steps button{display:flex;align-items:center;justify-content:center;gap:8px;flex:1;background:transparent;color:var(--muted);border:0;padding:9px 5px}
+    .steps b{display:grid;place-items:center;width:25px;height:25px;background:#edf2ed;color:#47675a;border-radius:50%}
+    .steps [aria-current=step]{background:#e8f4ec;color:#104e38}
+    .steps [aria-current=step] b{background:#176647;color:white}
+    .steps [data-done] b{background:#dcefe1;color:#176647}
+    [data-stage] h3{font-size:1.35rem}
+    [data-stage]:focus,#styleTitle:focus{outline:none}
+    [data-stage] .bar{margin-top:8px}
+    #rules,#briefs{counter-reset:entry}
+    .rule,.brief{counter-increment:entry}
+    .rule:before,.brief:before{font-weight:650;font-size:.85rem;color:var(--accent);display:block;margin-bottom:12px}
+    .rule:before{content:"Правило " counter(entry)}
+    .brief:before{content:"Бриф " counter(entry)}
+    .row-title{display:flex;gap:12px;align-items:center;justify-content:space-between}
+    .rule details,.brief details{font-size:.9rem;color:var(--muted)}
+    .recap-line{display:flex;align-items:start;gap:14px;padding-block:12px;border-bottom:1px solid var(--line)}
+    .recap-line>div{flex:1}
+    .recap-line p{white-space:pre-wrap}
+    .recap-line p+p{margin-top:9px}
+    .recap-line button{padding-inline:10px}
+    .recap-line strong{display:block;color:var(--accent);margin-bottom:6px}
+    #studyDialog{padding:0}
+    #studyDialog>.bar{padding:22px 28px;background:linear-gradient(112deg,#eef5ea,#d8eadc)}
+    #studyForm{padding:0 28px 24px}
+    #studyError{margin-inline:24px}
+    #studyResults h3{font-size:1.17rem}
+    .study-path{height:5px;background:#dce9df}
+    .study-path:after{content:"";display:block;width:50%;background:#297958;height:100%}
+    #studyDialog:has(#studyResults:not([hidden])) .study-path:after{width:100%}
+    .suggestion:has(:checked){background:#e2f3e8;border-color:#76aa8a}
+    #details .badge{margin:4px}
+    #details summary{line-height:1.8}
+    #details .stack{margin-top:14px}
+    #details figure{padding:14px;background:white;border-radius:12px}
+    #details figure figure{padding:0}
+    #details img:not([data-svg-preview]){width:min(320px,100%);display:block;margin:auto}
+    #details figcaption{line-height:1.7}
+    @media(max-width:1050px){
+      .steps button{flex-direction:column;gap:3px;font-size:.8rem}
+      .passport-head svg{display:none}
+    }
+    @media(max-width:580px){
+      #studyDialog>.bar{padding:16px}
+      #studyForm{padding:0 16px 16px}
+      .passport-head .hero{padding:18px 14px;flex-wrap:wrap}
+      .steps{padding:6px;gap:0}
+      .steps button{font-size:clamp(10px,2.85vw,13px);padding-inline:0}
+      .steps button:last-child{flex:1.25}
+      .start-path span{font-size:.79rem}
+      .rule,.brief{padding:12px}
+      .recap-line{flex-wrap:wrap}
+    }
   </style>
 </head>
 <body>
 <header><div>
-  <svg aria-hidden="true" viewBox="0 0 32 32" fill="none" stroke="#bce3c6" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"><path d="M2 10 16 3 30 10 16 17Z" fill="#bce3c6"/><path d="m2 16 14 7 14-7M2 22l14 7 14-7"/></svg>
-  <h1>Ebb Style DNA</h1><span>Локальный редактор</span><a href="/studies">Слепое исследование</a>
+  ${brandMark}
+  <h1>Ebb Style DNA</h1><span>Локальный редактор</span><a href="/studies" title="Оценка 48 вариантов по утверждённому паспорту">Сравнить варианты →</a>
 </div></header>
 <main id="workspace">
   <nav aria-label="Библиотека и настройки">
     <section>
-      <h2>Библиотека стилей</h2>
+      <div class="bar"><h2>Библиотека стилей</h2><button class="link" id="homeButton" hidden>На главную</button></div>
       <div id="library"></div>
       <button class="study-shortcut" id="libraryStudy">Изучить стиль по референсам</button>
       <details id="createPanel">
-        <summary>Новый паспорт</summary>
+        <summary>Создать с нуля</summary><p class="muted">Начните с названия и категории. Правила добавите в редакторе.</p>
         <div class="fields">
           <label>Название<input id="newTitle" placeholder="Лесные знаки"></label>
-          <label>ID стиля<input id="newStyleId" placeholder="forest-icons"></label><p class="muted">Уникальное имя для экспорта. Используйте латинские буквы и дефис.</p>
+          <label>ID стиля · необязательно<input id="newStyleId" placeholder="forest-icons"></label><p class="muted">Оставьте пустым для автоматического ID или задайте свой латиницей.</p>
           <label>Категория<select id="newCategory"><option value="symbol">Символ</option><option value="character">Персонаж</option><option value="environment">Окружение</option><option value="ui">Интерфейс</option></select></label>
           <button class="primary" id="createStyle">Создать пустой паспорт</button>
         </div>
       </details>
       <details id="importPanel">
-        <summary>Импорт паспорта</summary>
+        <summary>Импорт паспорта</summary><p class="muted">Выберите ранее экспортированный JSON. В библиотеке появится новый черновик.</p>
         <label>JSON-паспорт до 1 МиБ<input id="passportFile" type="file" accept=".json,application/json"></label>
         <button id="importPassport">Импортировать паспорт</button>
       </details>
     </section>
     <details class="card">
       <summary>Каталоги референсов</summary>
-      <p class="muted">Дополнительный анализ наборов, добавленных через терминал.</p>
+      <p class="muted">Для наборов из терминала. Если у вас обычные скриншоты, используйте разбор по референсам.</p>
       <div id="catalogs" class="muted">Каталоги не найдены</div>
       <label>Анализ<select id="analysisMode"><option value="local">Локальные измерения</option><option value="fixture">Синтетический анализатор</option><option value="http">Внешний анализатор HTTP</option></select></label>
-      <label>Получатель<input id="recipient" placeholder="Для OpenAI — openai:responses"></label>
+      <label id="recipientField" hidden>Получатель<input id="recipient" placeholder="Для OpenAI — openai:responses"></label>
       <button id="analyze" class="primary" disabled>Запустить анализ</button>
     </details>
     <details class="card">
-      <summary>Учётные данные OpenAI</summary><p id="credentialStatus" class="muted">Проверка локального хранилища…</p>
-      <label>API key<input id="openAiKey" type="password" autocomplete="new-password" spellcheck="false" placeholder="sk-…"></label>
+      <summary>Настройки OpenAI</summary><p class="muted">Необязательно. Для разбора скриншотов и работы с паспортом ключ не нужен.</p><p id="credentialStatus" class="muted">Проверка локального хранилища…</p>
+      <label>Ключ API<input id="openAiKey" type="password" autocomplete="new-password" spellcheck="false" placeholder="sk-…"></label>
       <button id="saveOpenAiKey" class="primary">Сохранить в macOS Keychain</button>
       <button id="deleteOpenAiKey">Удалить ключ</button>
-      <button id="allowEnvironmentKey">Разрешить OPENAI_API_KEY на эту сессию</button>
+      <button id="allowEnvironmentKey">Доступ к ключу из окружения</button>
       <p class="muted">Ключ из окружения используется только после отдельного согласия и только до перезапуска редактора.</p>
     </details>
   </nav>
@@ -186,6 +194,7 @@ export const editorLayout: string = `  <style>
           <span class="eyebrow">Работа со стилем</span>
           <h2>Создайте свой паспорт стиля</h2>
           <p>Сравните скриншоты, выберите общие приёмы и примените их к новому объекту.</p>
+          <div class="flow start-path" aria-label="С чего начать"><span><b>1</b>Примеры</span><span><b>2</b>Паспорт</span><span><b>3</b>Задание</span></div>
           <button id="welcomeStudy" class="primary">Изучить стиль по референсам →</button>
         </div>
         <svg viewBox="0 0 310 300" aria-hidden="true">
@@ -224,32 +233,52 @@ export const editorLayout: string = `  <style>
       </div>
     </section>
     <div id="editor" class="hide"></div>
-    <section id="details" class="hide"></section>
+    <section id="details" class="hide" data-stage></section>
   </div>
 </main>
 <div id="notice" hidden><div id="message" role="status" aria-live="polite"></div><button id="dismiss" aria-label="Закрыть сообщение">×</button></div>
 <template id="passportForm">
-  <section>
-    <div class="bar">
-      <div><h2 id="styleTitle" tabindex="-1"></h2><span class="muted" id="styleMeta"></span></div>
-      <span class="badge" id="formState" role="status"></span>
+  <section class="passport-head">
+    <div class="hero bar">
+      <div><span class="eyebrow">Паспорт стиля</span><h2 id="styleTitle" tabindex="-1"></h2><span class="muted" id="styleMeta"></span></div>
+      <div class="actions"><span class="badge" id="formState" role="status"></span>${paperArt}</div>
     </div>
-    <div class="section-links"><a href="#ruleHeading">Правила</a><a href="#briefHeading">Брифы</a><a href="#jobPanel">Задание</a><a href="#details">История</a></div>
+    <div class="steps" role="group" aria-label="Шаги работы с паспортом">
+      <button data-go="rulesPanel"><b>1</b>Правила</button>
+      <button data-go="briefPanel"><b>2</b>Брифы</button>
+      <button data-go="reviewPanel"><b>3</b>Проверка</button>
+      <button data-go="jobPanel"><b>4</b>Задание</button>
+      <button data-go="details"><b>5</b>Результаты</button>
+    </div>
+  </section>
+  <section id="rulesPanel" data-stage>
+    <span class="eyebrow">Шаг 1 из 5</span>
+    <div class="bar"><h3 id="ruleHeading">Как выглядит ваш стиль?</h3><button id="addRule">+ Добавить правило</button></div>
+    <p class="muted" id="ruleHelp">Опишите форму, цвет и свет. Следом выберите объект, на котором проверите стиль.</p>
+    <div id="rules"></div>
+    <div class="bar separator"><span class="muted" id="rulesHint"></span><button class="primary" data-go="briefPanel">К брифам →</button></div>
+  </section>
+  <section id="briefPanel" data-stage>
+    <span class="eyebrow">Шаг 2 из 5</span>
+    <div class="bar"><h3 id="briefHeading">Что нужно создать?</h3><button id="addBrief">+ Добавить бриф</button></div>
+    <p class="muted">Бриф описывает один результат. Задайте объект и формат. Для другого объекта добавьте ещё один бриф.</p>
+    <div id="briefs"></div>
+    <div class="bar separator"><button class="link" data-go="rulesPanel">← Правила</button><button class="primary" data-go="reviewPanel">К проверке →</button></div>
+  </section>
+  <section id="reviewPanel" data-stage>
+    <span class="eyebrow">Шаг 3 из 5</span>
+    <h3>Проверьте паспорт</h3>
+    <div id="recap"></div>
     <label id="compareLabel">Сравнить с сохранённой редакцией<select id="compareRevision"></select></label>
     <div id="comparison" aria-live="polite" hidden></div>
+    <p id="actionHint" class="hint" aria-live="polite"></p>
+    <div class="bar"><div class="actions"><button id="save">Сохранить черновик</button><button id="approve">Утвердить редакцию</button></div><div class="actions"><button id="exportJson">Экспорт JSON</button><button id="exportMarkdown">Экспорт Markdown</button></div></div>
+    <div class="bar separator"><button class="link" data-go="briefPanel">← Брифы</button><button data-go="jobPanel" id="toJob">К заданию →</button></div>
   </section>
-  <section>
-    <div class="bar"><h3 id="ruleHeading">Правила</h3><button id="addRule">Добавить правило</button></div>
-    <p class="muted" id="ruleHelp">Опишите общие черты стиля. Каждое правило должно подходить и для нового объекта.</p>
-    <div id="rules"></div>
-    <div class="bar separator"><h3 id="briefHeading">Брифы</h3><button id="addBrief">Добавить бриф</button></div>
-    <p class="muted">Бриф задаёт один результат. Добавьте отдельный бриф для каждого варианта.</p>
-    <div id="briefs"></div>
-    <p id="actionHint" class="muted" aria-live="polite"></p>
-    <div class="actions"><button id="save" class="primary">Сохранить черновик</button><button id="approve">Утвердить редакцию</button><button id="exportJson">Экспорт JSON</button><button id="exportMarkdown">Экспорт Markdown</button></div>
-  </section>
-  <section id="jobPanel">
-    <h3>Новое задание</h3>
+  <section id="jobPanel" data-stage>
+    <span class="eyebrow">Шаг 4 из 5</span>
+    <h3>Подготовьте задание</h3>
+    <p class="muted">Выберите один бриф и способ исполнения. Внешнему агенту вы передадите файл самостоятельно.</p>
     <label>Бриф сохранённой редакции<select id="jobBrief"></select></label>
     <div class="row">
       <label>Операция<select id="executionOperation"><option value="generation">Генерация</option><option value="analysis">Анализ референсов</option><option value="edit">Правка исходника</option></select></label>
@@ -263,8 +292,9 @@ export const editorLayout: string = `  <style>
       <label>Получатель изображений<input id="jobRecipient" placeholder="Для OpenAI — openai:responses"></label>
       <label><input id="confirmTransfer" type="checkbox">Подтверждаю отправку изображений выбранному получателю</label>
     </div>
-    <p id="jobHint" class="muted"></p>
-    <button class="primary" id="createJob">Создать задание</button>
+    <p id="jobHint" class="hint"></p>
+    <div class="bar separator"><button class="link" data-go="reviewPanel">← Проверка</button>
+    <button class="primary" id="createJob">Создать задание</button></div>
   </section>
 </template>
 `;

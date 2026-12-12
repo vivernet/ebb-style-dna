@@ -3,6 +3,7 @@
  * @module package-macos
  * @throws При несовпадении версии, платформы, подписи или состава сборки.
  */
+import sharp from "sharp";
 import { execFileSync } from "node:child_process";
 import { access, chmod, copyFile, cp, mkdir, readFile, readdir, readlink, realpath, rm, symlink, unlink, writeFile } from "node:fs/promises";
 import { arch, platform } from "node:os";
@@ -117,6 +118,18 @@ const runtime = join(resources, "runtime");
 const runtimeStage = join(output, "runtime-stage");
 await Promise.all([mkdir(resources, { recursive: true }), mkdir(macos, { recursive: true })]);
 
+/** Системный iconutil ожидает пару плотностей для каждого логического размера. */
+const iconset = join(output, "AppIcon.iconset");
+await mkdir(iconset);
+for (const size of [16, 32, 128, 256, 512]) {
+  for (const scale of [1, 2]) {
+    /** Уменьшаем оригинал с одинаковым сглаживанием для всех экранов. */
+    const name = `icon_${size}x${size}${scale === 2 ? "@2x" : ""}.png`;
+    await sharp(join(root, "macos/AppIcon.svg")).resize(size * scale).png().toFile(join(iconset, name));
+  }
+}
+run("iconutil", ["-c", "icns", iconset, "-o", join(resources, "AppIcon.icns")]);
+
 run("swiftc", ["-O", "-parse-as-library", "-target", "arm64-apple-macosx26.5.2", join(root, "macos/AppLauncher.swift"), "-o", join(macos, "EbbStyleDNA"), "-framework", "AppKit", "-framework", "Security"]);
 await chmod(join(macos, "EbbStyleDNA"), 0o755);
 await copyFile(process.execPath, join(resources, "node"));
@@ -184,6 +197,10 @@ const verifyBundleMetadata = (bundlePath) => {
     const actual = execFileSync("/usr/libexec/PlistBuddy", ["-c", `Print :${key}`, plistPath], { encoding: "utf8" }).trim();
     if (actual !== version) throw new Error(`${key} должен быть ${version}, получено ${actual}`);
   }
+  /** Проверяем ссылку в метаданных и читаемость ресурса также на смонтированном образе. */
+  const icon = execFileSync("/usr/libexec/PlistBuddy", ["-c", "Print :CFBundleIconFile", plistPath], { encoding: "utf8" }).trim();
+  if (icon !== "AppIcon.icns") throw new Error("В Info.plist отсутствует ссылка на иконку приложения");
+  run("sips", ["-g", "pixelWidth", join(bundlePath, "Contents/Resources", icon)]);
   /** Минимальная версия системы, объявленная в plist. */
   const plistMinimum = execFileSync("/usr/libexec/PlistBuddy", ["-c", "Print :LSMinimumSystemVersion", plistPath], { encoding: "utf8" }).trim();
   if (plistMinimum !== "26.5.2") throw new Error(`LSMinimumSystemVersion должен быть 26.5.2, получено ${plistMinimum}`);
@@ -213,6 +230,7 @@ const plist = `<?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>
 <key>CFBundleExecutable</key><string>EbbStyleDNA</string>
 <key>CFBundleIdentifier</key><string>com.vivernet.ebb-style-dna</string>
+<key>CFBundleIconFile</key><string>AppIcon.icns</string>
 <key>CFBundleName</key><string>Ebb Style DNA</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>${version}</string>
