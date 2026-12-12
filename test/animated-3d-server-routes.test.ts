@@ -151,6 +151,11 @@ describe("HTTP протокол локального анимационного 
       const host = `127.0.0.1:${server.port}`;
       const page = await send(server.port, "/");
       expect(page.status).toBe(200);
+      expect(page.body).toContain('id="win" disabled');
+      expect(page.body).toContain('id="status" role="status"');
+      expect(page.body).toContain('id="rawReport" hidden');
+      expect(page.body).toContain("Можно начать сравнение.");
+      expect(page.body).toContain("Проверка прервана.");
       const token = page.body.match(/const reportToken="([A-Za-z0-9_-]+)";/u)?.[1];
       expect(token).toBeTruthy();
 

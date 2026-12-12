@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <title>Ebb Style DNA</title>
+  <defs>
+    <linearGradient id="forest" x1="0" x2=".45" y2="1">
+      <stop stop-color="#37866c"/>
+      <stop offset=".54" stop-color="#155344"/>
+      <stop offset="1" stop-color="#07322e"/>
+    </linearGradient>
+    <linearGradient id="edge" x2=".2" y2="1">
+      <stop stop-color="#85cfac"/>
+      <stop offset=".5" stop-color="#236650"/>
+      <stop offset="1" stop-color="#062923"/>
+    </linearGradient>
+    <linearGradient id="coral">
+      <stop stop-color="#ffce88"/>
+      <stop offset=".5" stop-color="#ffa15c"/>
+      <stop offset="1" stop-color="#ee7047"/>
+    </linearGradient>
+    <linearGradient id="mint">
+      <stop stop-color="#cbffca"/>
+      <stop offset="1" stop-color="#54d3ac"/>
+    </linearGradient>
+    <linearGradient id="sky" x2=".3" y2="1">
+      <stop stop-color="#fffef0"/>
+      <stop offset="1" stop-color="#ffe9b0"/>
+    </linearGradient>
+    <linearGradient id="sun" x2=".4" y2="1">
+      <stop stop-color="#ffae49"/>
+      <stop offset="1" stop-color="#ff6339"/>
+    </linearGradient>
+    <path id="sheet" d="M470 202Q512 181 554 202L819 336Q867 360 819 384L554 518Q512 539 470 518L205 384Q157 360 205 336Z"/>
+    <clipPath id="crop"><use href="#sheet"/></clipPath>
+  </defs>
+  <rect x="101" y="106" width="822" height="824" rx="190" fill="#071f1b" opacity=".22"/>
+  <rect x="103" y="103" width="818" height="818" rx="188" fill="url(#forest)" stroke="url(#edge)" stroke-width="8"/>
+  <use href="#sheet" y="300" fill="#001e19" opacity=".52"/>
+  <use href="#sheet" y="277" fill="#c05531"/>
+  <use href="#sheet" y="262" fill="url(#coral)"/>
+  <use href="#sheet" y="185" fill="#562b1f" opacity=".19"/>
+  <use href="#sheet" y="146" fill="#298e76"/>
+  <use href="#sheet" y="131" fill="url(#mint)"/>
+  <use href="#sheet" y="44" fill="#0b503c" opacity=".22"/>
+  <use href="#sheet" y="16" fill="#c8d6b7"/>
+  <use href="#sheet" fill="url(#sky)"/>
+  <g clip-path="url(#crop)">
+    <circle cx="554" cy="318" r="64" fill="url(#sun)"/>
+    <path d="M166 424 343 308Q365 293 387 309L552 425 699 333Q719 320 742 332L867 401V553H166Z" fill="#70bb91"/>
+    <path d="M207 451 324 390Q347 378 369 388L474 435 629 354Q649 344 671 357L816 445V550H207Z" fill="#20775b"/>
+    <path d="M330 494 416 441Q444 424 479 439L640 519 509 575Z" fill="#0e493d"/>
+  </g>
+  <use href="#sheet" stroke="#fff9dc" stroke-width="18" fill="none"/>
+</svg>

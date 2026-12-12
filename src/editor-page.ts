@@ -1,3 +1,4 @@
+import { editorSteps } from "./editor-steps.js";
 import { assetPreviewScript } from "./asset-preview.js";
 import { editorLayout } from "./editor-layout.js";
 import { referenceStudyDialog, referenceStudyScript } from "./reference-study-page.js";
@@ -58,6 +59,11 @@ async function refreshCredentialStatus() {
   const state=status.keychainConfigured?'Ключ сохранён в macOS Keychain.':status.keychainAvailable?'Ключ не задан. Keychain доступен.':'Keychain доступен только в установленном приложении.';
   /** Текст наличия переменной окружения без раскрытия её значения. */
   const env=status.environmentKeyAvailable?' В окружении процесса найден OPENAI_API_KEY.':'';
+  $('allowEnvironmentKey').hidden=!status.environmentKeyAvailable;
+  $('allowEnvironmentKey').dataset.consent=String(status.environmentKeyConsent);
+  $('allowEnvironmentKey').textContent=status.environmentKeyConsent?'Отозвать доступ к ключу окружения':'Разрешить ключ из окружения на эту сессию';
+  $('deleteOpenAiKey').hidden=!status.keychainConfigured;
+  $('saveOpenAiKey').disabled=!status.keychainAvailable;
   $('credentialStatus').textContent=state+env+(status.environmentKeyConsent?' Согласие на env-ключ действует до закрытия приложения.':'');
 }
 
@@ -82,7 +88,8 @@ async function deleteOpenAiKey() {
 /** Запрашивает отдельное согласие на env-ключ до закрытия текущего редактора. */
 async function allowEnvironmentKey() {
   /** Ответ владельца для отдельного согласия на env-ключ. */
-  const confirm=window.confirm('Разрешить использовать OPENAI_API_KEY из окружения этого процесса для запросов OpenAI до перезапуска редактора?');
+  const confirm=$('allowEnvironmentKey').dataset.consent!=='true';
+  if(confirm&&!window.confirm('Разрешить использовать OPENAI_API_KEY из окружения этого процесса для запросов OpenAI до перезапуска редактора?'))return;
   await api('/api/credentials/environment-consent',{method:'POST',body:JSON.stringify({confirm})});
   await refreshCredentialStatus(); message(confirm?'Согласие действует только в этой сессии редактора.':'Согласие на env-ключ отозвано.');
 }
@@ -234,13 +241,17 @@ function updateActions() {
     /** Ищет статус текущего номера редакции. */
     item=>item.revision===baseRevision,
   ).status==='approved';
+  $('save').classList.toggle('primary',dirty&&!merging);
+  $('approve').classList.toggle('primary',!dirty&&!merging&&!approved);
+  $('toJob').classList.toggle('primary',!dirty&&!merging&&approved&&basePassport.briefs.length>0);
+  $('rulesHint').textContent=$('rules').querySelector('.rule')?'Бриф задаст объект для этих правил.':'Правила можно добавить позже.';
   $('formState').textContent=merging?'Объединение правок':dirty?'Есть несохранённые изменения':approved?'Утверждена':'Черновик';
   $('formState').toggleAttribute('data-changed',dirty||merging);
   $('save').disabled=merging;
   $('approve').disabled=dirty||merging||approved;
   $('exportJson').disabled=$('exportMarkdown').disabled=dirty||merging;
   $('createJob').disabled=dirty||merging||!approved||!basePassport.briefs.length;
-  $('actionHint').textContent=merging?'Для сохранения перейдите к конфликту внизу страницы и подтвердите объединение.':
+  $('actionHint').textContent=merging?'Перейдите в «Результаты» и подтвердите объединение нужного конфликта.':
     dirty?'Сохраните изменения в черновике. После сохранения станут доступны утверждение и экспорт.':
     approved?'Редакция утверждена. Если сохранить правки, они попадут в новый черновик.':
     'Проверьте правила и брифы перед утверждением. Утверждённая редакция останется в истории.';
@@ -270,6 +281,7 @@ function useSaved(buttonId,action,replace=false) {
 
 /** Строит форму редактирования и панель оснований рядом с правилами. */
 function renderEditor(record,detail) {
+  $('homeButton').hidden=false;
   $('welcome').classList.add('hide'); $('editor').classList.remove('hide'); $('details').classList.remove('hide');
   /** Проверенная модель паспорта открытой редакции. */
   const passport=record.passport;
@@ -343,6 +355,7 @@ function renderEditor(record,detail) {
   initialFields=fieldSnapshot();
   updateJobFields();
   renderDetails(record,detail);
+  showStage(record.status==='approved'&&!editingConflictId?'jobPanel':'rulesPanel',false);
 }
 
 /** Обрабатывает изменение полей паспорта и параметров исполнения независимо. */
@@ -449,13 +462,13 @@ function renderDetails(record,detail) {
           const details=svg?'SVG · '+svg.width+'×'+svg.height+' · viewBox '+escapeHtml(svg.viewBox)+' · ID '+svg.ids.length+' · группы '+escapeHtml(svg.groups.join(', ')||'нет')+' · SHA-256 '+escapeHtml(asset.sha256||''):escapeHtml(asset.mimeType||'')+' · '+escapeHtml(String(asset.width||''))+'×'+escapeHtml(String(asset.height||''))+' · SHA-256 '+escapeHtml(asset.sha256||'');
           /** Связь производной версии с родителем и записанной цветовой операцией. */
           const provenance=asset.derivedFrom?'<br>Производная от '+escapeHtml(asset.derivedFrom.filename)+' · SHA-256 исходника '+escapeHtml(asset.derivedFrom.sha256||'')+(asset.editOperation?' · изменён '+escapeHtml(asset.editOperation.elementId)+'.'+escapeHtml(asset.editOperation.attribute)+' на '+escapeHtml(asset.editOperation.color):''):'';
-          return '<figure data-svg-editor="'+(svg?escapeHtml(asset.filename):'')+'" data-svg-attempt="'+(svg?escapeHtml(attempt.attemptId):'')+'">'+preview+'<figcaption>'+details+provenance+'<br>'+download+'</figcaption>'+groupControls+editControls+'</figure>';
+          return '<figure data-svg-editor="'+(svg?escapeHtml(asset.filename):'')+'" data-svg-attempt="'+(svg?escapeHtml(attempt.attemptId):'')+'">'+preview+'<figcaption>'+download+'<details><summary>Формат и контрольная сумма</summary>'+details+provenance+'</details></figcaption>'+groupControls+editControls+'</figure>';
         }).join('')+sourceAssets.filter(function omitParentSource(asset){return !parentAsset||asset.filename!==parentAsset.filename;}).map(function renderSourceAsset(asset){return '<figure><img alt="Исходный ответ провайдера" width="180" data-asset="/api/executions/'+escapeHtml(attempt.attemptId)+'/assets/'+escapeHtml(asset.filename)+'"><figcaption>Исходный ответ · '+escapeHtml(asset.mimeType||'')+' · SHA-256 '+escapeHtml(asset.sha256||'')+'</figcaption></figure>';}).join('');
         /** Текстовые наблюдения анализа или описание результата. */
         const textHtml=attempt.result&&attempt.result.text?'<pre>'+escapeHtml(attempt.result.text)+'</pre>':'';
         /** Действия конкретной попытки с учётом способа исполнения и статуса. */
         const controls=attemptControls(attempt);
-        return '<div class="stack" data-status="'+escapeHtml(attempt.status)+'"><p class="muted">Попытка '+escapeHtml(attempt.attemptId)+' · '+escapeHtml(attempt.mode)+(attempt.providerResponseId?' · OpenAI '+escapeHtml(attempt.providerResponseId):'')+'</p>'+
+        return '<div class="stack" data-status="'+escapeHtml(attempt.status)+'"><p class="hint">'+attemptHint(attempt)+'</p><details class="muted"><summary>Сведения о попытке</summary><p>Попытка '+escapeHtml(attempt.attemptId)+' · '+escapeHtml(attempt.mode)+(attempt.providerResponseId?' · OpenAI '+escapeHtml(attempt.providerResponseId):'')+'</p></details>'+
           (attempt.errorMessage?'<p class="error">'+escapeHtml(attempt.errorMessage)+'</p>':'')+textHtml+assetHtml+controls+'</div>';
       }).join('');
       /** Краткое состояние видно и у свёрнутого задания. */
@@ -471,7 +484,8 @@ function renderDetails(record,detail) {
     /** Показывает базовую, сохранённую и предложенную версии рядом. */
     conflict=>'<div class="conflict"><strong>Конфликт от редакции '+conflict.baseRevision+'</strong><div class="row"><details><summary>База</summary><pre>'+escapeHtml(JSON.stringify(conflict.base,null,2))+'</pre></details><details><summary>Сохранено в первом окне</summary><pre>'+escapeHtml(JSON.stringify(conflict.current,null,2))+'</pre></details><details><summary>Ввод второго окна</summary><pre>'+escapeHtml(JSON.stringify(conflict.proposed,null,2))+'</pre></details></div><button data-conflict="'+conflict.id+'">Открыть предложенную правку</button><button data-resolve="'+conflict.id+'">Сохранить объединённую форму как новую редакцию</button></div>',
   ).join(''):'<p class="muted">Конфликтов нет.</p>');
-  $('details').innerHTML=(detail.conflicts.length?conflictPanel:'')+jobsPanel+observationPanel;
+  $('details').innerHTML='<span class="eyebrow">Шаг 5 из 5 · Результаты</span>'+(detail.conflicts.length?conflictPanel:'')+jobsPanel+observationPanel+
+    '<div class="bar separator"><button class="link" data-go="jobPanel">← К заданию</button><button data-go="reviewPanel">К паспорту</button></div>';
   for(const job of $('details').querySelectorAll('[data-job]')) {
     /** Читаем файлы только у открытых заданий и только один раз до обновления истории. */
     function previewJob() {
@@ -617,13 +631,13 @@ function ruleEditor(rule,index,analysis) {
     /** Сопоставляет наблюдения по ID правила или названию признака. */
     item=>item.ruleId===rule.id||(!item.ruleId&&item.feature&&rule.text.toLowerCase().includes(item.feature.toLowerCase())),
   );
-  return '<div class="rule"><div class="row"><label>ID правила<input data-rule-id value="'+escapeHtml(rule.id)+'"></label><label>Область<select data-rule-scope>'+['all','symbol','character','environment','ui'].map(
+  return '<div class="rule"><label>Где применять<select data-rule-scope>'+['all','symbol','character','environment','ui'].map(
     /** Создаёт вариант области правила. */
     scope=>'<option value="'+scope+'" '+(rule.scope===scope?'selected':'')+'>'+labelFor(scope)+'</option>',
-  ).join('')+'</select></label></div><label>Правило<textarea data-rule-text placeholder="Например, используйте мягкие тени и скруглённые края">'+escapeHtml(rule.text)+'</textarea></label>'+(evidence.length?'<details class="muted"><summary>Основания правила · '+escapeHtml(labelFor(evidence[0].status))+'</summary>'+evidence.map(
+  ).join('')+'</select></label><label>Правило<textarea data-rule-text placeholder="Например, используйте мягкие тени и скруглённые края">'+escapeHtml(rule.text)+'</textarea></label>'+(evidence.length?'<details class="muted"><summary>Основания правила · '+escapeHtml(labelFor(evidence[0].status))+'</summary>'+evidence.map(
     /** Показывает свидетельство для этого правила. */
     item=>'<div class="evidence"><strong>'+escapeHtml(item.id?.startsWith('measurement-')?'Измерено':labelFor(item.status))+'</strong> · '+escapeHtml(item.feature||'наблюдение')+': '+escapeHtml(item.value||item.text)+'<br>Референсы: '+escapeHtml((item.referenceIds||[]).join(', '))+' · метод: '+escapeHtml(item.method||'не указан')+'</div>',
-  ).join('')+'</details>':analysis?'<p class="muted">Основание по данным анализа не установлено.</p>':'')+'<button class="link remove" data-remove="'+index+'">Удалить правило</button></div>';
+  ).join('')+'</details>':analysis?'<p class="muted">Основание по данным анализа не установлено.</p>':'')+'<div class="row-title"><details><summary>ID правила</summary><label>Идентификатор<input data-rule-id value="'+escapeHtml(rule.id)+'"></label></details><button class="link remove" data-remove="'+index+'">Удалить правило</button></div></div>';
 }
 
 /** Показывает русские подписи полей, сохраняя исходные значения схемы. */
@@ -643,7 +657,7 @@ function briefOptions(values,selected) {
 function briefEditor(brief) {
   /** Сохранённый профиль изображения и необязательные SVG-поля. */
   const profile=brief.profile;
-  return '<div class="evidence brief" data-brief-original="'+escapeHtml(brief.id)+'"><div class="row"><label>ID брифа<input data-brief-id readonly value="'+escapeHtml(brief.id)+'"></label>'+
+  return '<div class="evidence brief" data-brief-original="'+escapeHtml(brief.id)+'"><div class="row">'+
     '<label>Категория<select data-brief-category>'+briefOptions(['symbol','character','environment','ui'],brief.category)+'</select></label></div>'+
     '<label>Что нужно создать<textarea data-brief-subject placeholder="Например, иконку компаса с красной стрелкой">'+escapeHtml(brief.subject)+'</textarea></label>'+
     '<div class="row"><label>Формат<select data-brief-format>'+briefOptions(['PNG','WebP','SVG'],profile.format)+'</select></label>'+
@@ -654,7 +668,7 @@ function briefEditor(brief) {
     '<div class="fields" data-svg-fields><label>SVG viewBox<input data-brief-viewbox value="'+escapeHtml(profile.viewBox||'')+'"></label>'+
     '<label>Обязательные SVG-группы через запятую<input data-brief-groups value="'+escapeHtml((profile.requiredGroups||[]).join(', '))+'"></label>'+
     '<label>Начальная SVG-группа<input data-brief-default-group value="'+escapeHtml(profile.defaultVisibleGroup||'')+'"></label></div>'+
-    '<label><input type="checkbox" data-brief-source-edit '+(brief.sourceEditAllowed?'checked':'')+'> Разрешить передачу зарегистрированного исходника для правки</label><button class="link remove" data-remove-brief>Удалить бриф</button></div>';
+    '<details><summary>Исходник и ID брифа</summary><label>ID брифа<input data-brief-id readonly value="'+escapeHtml(brief.id)+'"></label><label><input type="checkbox" data-brief-source-edit '+(brief.sourceEditAllowed?'checked':'')+'> Разрешить передачу зарегистрированного исходника для правки</label></details><button class="link remove" data-remove-brief>Удалить бриф</button></div>';
 }
 
 /** Добавляет новый локальный бриф с исходным PNG-профилем. */
@@ -754,15 +768,15 @@ async function saveEditor() {
   const passport=readPassport();
   /** Результат сохранения или детектор конкурентного изменения. */
   const result=await api('/api/styles/'+encodeURIComponent(active),{method:'PUT',body:JSON.stringify({baseRevision,baseVersion,passport,basePassport})});
-  if(result.kind==='conflict') { message('Обнаружен конфликт. Введённая правка сохранена как отдельный черновик; выберите сохранённое или объединённое значение ниже.',true); await openStyle(active); return; }
-  await refreshLibrary(); await openStyle(active,result.revision.revision); message('Черновик сохранён.');
+  if(result.kind==='conflict') { message('Обнаружен конфликт. Введённая правка сохранена как отдельный черновик; выберите сохранённое или объединённое значение ниже.',true); await openStyle(active); showStage('details'); return; }
+  await refreshLibrary(); await openStyle(active,result.revision.revision); showStage('reviewPanel'); message('Черновик сохранён.');
 }
 
 /** Утверждает открытый черновик и создаёт неизменяемую редакцию. */
 async function approve() {
   /** Утверждённая неизменяемая редакция, возвращённая сервером. */
   const result=await api('/api/styles/'+encodeURIComponent(active)+'/approve',{method:'POST',body:JSON.stringify({revision:baseRevision,baseVersion})});
-  await refreshLibrary(); await openStyle(active,baseRevision); message('Редакция '+result.revision.revision+' утверждена.');
+  await refreshLibrary(); await openStyle(active,baseRevision); showStage('reviewPanel'); message('Редакция '+result.revision.revision+' утверждена.');
 }
 
 /** Скачивает экспорт и одновременно сохраняет его в выбранном каталоге данных. */
@@ -779,6 +793,7 @@ async function createJob(revision,briefId,mode,operation) {
   const result=await api('/api/styles/'+encodeURIComponent(active)+'/jobs',{method:'POST',body:JSON.stringify({revision,briefId,mode,operation,sourceId:$('executionSourceId').value,editInstruction:$('executionEditInstruction').value,recipient:$('jobRecipient').value,confirmTransfer:$('confirmTransfer').checked})});
   $('confirmTransfer').checked=false;
   await refreshHistory();
+  showStage('details');
   for(const node of $('details').querySelectorAll('[data-job]')) {
     if(node.dataset.job===result.job.id) {
       node.open=true;
@@ -861,7 +876,7 @@ async function loadConflict(conflictId) {
   basePassport=structuredClone(current.passport);
   editingConflictId=conflictId;
   renderEditor({...current,passport:conflict.proposed},detail);
-  message('Сейчас показана предложенная правка. Измените поля для ручного объединения, затем нажмите «Сохранить объединённую форму как новую редакцию» в панели конфликта.');
+  message('Сейчас показана предложенная правка. Измените поля для ручного объединения, затем нажмите «Сохранить объединённую форму как новую редакцию» на шаге «Результаты».');
 }
 
 /** Сохраняет выбранный или объединённый вариант новой редакцией. */
@@ -913,8 +928,8 @@ async function runAnalysis() {
 /** Создаёт пустой паспорт выбранной категории. */
 async function createStyle() {
   /** Устойчивый ID нового стиля, заданный владельцем. */
-  const styleId=$('newStyleId').value.trim();
-  if(!styleId)throw new Error('Укажите ID стиля, например forest-icons.');
+  const styleId=$('newStyleId').value.trim()||($('newTitle').value.trim()?'style-'+crypto.randomUUID().slice(0,8):'');
+  if(!styleId)throw new Error('Укажите название стиля или ID.');
   /** Созданный паспорт с выбранной категорией. */
   const result=await api('/api/styles',{method:'POST',body:JSON.stringify({styleId,title:$('newTitle').value.trim(),category:$('newCategory').value})});
   await refreshLibrary(); await openStyle(result.revision.styleId);
@@ -941,6 +956,7 @@ function showPanel(panel) {
   $('importPanel').open=panel==='importPanel';
   $(panel).querySelector('input').focus();
 }
+$('analysisMode').onchange=/** Получатель нужен только при внешней передаче. */ ()=>{$('recipientField').hidden=$('analysisMode').value!=='http';};
 $('welcomeCreate').onclick=/** Открывает создание стиля. */ ()=>showPanel('createPanel');
 $('welcomeImport').onclick=/** Показывает выбор готового JSON-паспорта. */ ()=>showPanel('importPanel');
 $('importPassport').onclick=/** Проверяет несохранённый ввод до импорта. */ ()=>perform(importPassport,{replace:true,discard:true});
@@ -958,6 +974,7 @@ refreshCredentialStatus().catch(
   error=>message(error.message,true),
 );
 ${referenceStudyScript}
+${editorSteps}
 </script>
 </body>
 </html>`;
