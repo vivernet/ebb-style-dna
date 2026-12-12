@@ -1,4 +1,5 @@
 import ts from "typescript";
+import { tsImport } from "tsx/esm/api";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -142,11 +143,8 @@ async function main() {
     const source = await readFile(file, "utf8");
     errors.push(...hasRussianJSDoc(source).map((error) => `${file}: ${error}`));
     if (file.endsWith("editor-page.ts")) {
-      const javascriptModule = ts.transpileModule(source, {
-        compilerOptions: { module: ts.ModuleKind.ES2022, target: ts.ScriptTarget.ES2022 },
-      }).outputText;
-      const moduleUrl = `data:text/javascript;base64,${Buffer.from(javascriptModule).toString("base64")}`;
-      const pageModule = await import(moduleUrl);
+      /** Загружаем исходный модуль вместе с разметкой и обработчиками до сборки dist. */
+      const pageModule = await tsImport(pathToFileURL(file).href, import.meta.url);
       const generatedPage = pageModule.editorPage("local-session");
       const embeddedScript = generatedPage.match(/<script>\s*([\s\S]*?)\s*<\/script>/u)?.[1];
       if (embeddedScript) {
@@ -161,6 +159,13 @@ async function main() {
     "src/openai-credentials.ts",
     "test/editor-credentials.test.ts",
     "test/editor-briefs.test.ts",
+    "test/editor-export.test.ts",
+    "test/mcp-version.test.ts",
+    "src/reference-study.ts",
+    "test/execution-import.test.ts",
+    "test/execution-reconciliation.test.ts",
+    "test/reference-study.test.ts",
+    "test/reference-study-http.test.ts",
   ];
   for (const sourcePath of sourcesWithLocalJSDoc) {
     /** Исходник, проходящий тот же языковой JSDoc-контроль, что TypeScript. */

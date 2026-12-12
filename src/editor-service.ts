@@ -1,9 +1,10 @@
 import { randomBytes } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
-import { resolve } from "node:path";
+import { lstat, mkdir, open, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { dirname, resolve } from "node:path";
 import { analyzeReferenceCatalog, createReferenceDraft } from "./reference-analysis.js";
 import { getReferenceCatalogId, readReferenceCatalog, referenceCatalogSchema } from "./reference-catalog.js";
+import { analyzeScreenshots } from "./reference-study.js";
 import { EditorStore, type EditorRevision, type SaveRevisionResult } from "./editor-store.js";
 import { acquireDataDirectoryLock } from "./data-directory-lock.js";
 import { editorPage } from "./editor-page.js";
@@ -400,7 +401,52 @@ const MAX_BODY_BYTES = 2 * 1024 * 1024;
 /** Максимальное число байтов исходного JSON-паспорта при импорте. */
 const MAX_PASSPORT_IMPORT_BYTES = 1024 * 1024;
 /** Предел локального запроса, который может содержать явно разрешённые изображения. */
-const MAX_EXECUTION_BODY_BYTES = 32 * 1024 * 1024;
+const MAX_IMAGE_BODY_BYTES = 32 * 1024 * 1024;
+
+/**
+ * Подготавливает папку экспорта до создания задания или записи паспорта.
+ * @param dataDirectory Корневой каталог локальной базы редактора.
+ * @returns Путь к собственной папке экспорта, без перехода по ссылке.
+ * @throws Ошибка, если каталог недоступен либо вместо него обнаружена ссылка.
+ */
+async function prepareExportDirectory(dataDirectory: string): Promise<string> {
+  /** Папка для паспортов, описаний и манифестов заданий. */
+  const directory = resolve(dataDirectory, "exports");
+  await mkdir(directory, { recursive: true });
+  if (!(await lstat(directory)).isDirectory()) throw new Error("Папка exports не должна быть ссылкой");
+  return directory;
+}
+
+/**
+ * Заменяет обычный файл целиком, не открывая прежний путь на запись.
+ * @param directory Проверенный каталог экспорта.
+ * @param filename Имя файла без каталогов.
+ * @param content Текст экспорта в UTF-8.
+ * @throws Ошибка при недопустимом назначении или сбое записи.
+ */
+async function writeExport(directory: string, filename: string, content: string): Promise<void> {
+  /** Экспорт разрешён только непосредственно в папку приложения. */
+  const target = resolve(directory, filename);
+  if (dirname(target) !== directory) throw new Error("Недопустимое имя файла экспорта");
+  /** Отсутствие файла нормально при первом экспорте. Иные ошибки оставляем вызывающему коду. */
+  const existing = await lstat(target).catch(
+    /** Сама ссылка, включая ссылку на удалённый файл, видна через lstat. */
+    (error: NodeJS.ErrnoException) => { if (error.code !== "ENOENT") throw error; },
+  );
+  if (existing && (!existing.isFile() || existing.nlink > 1)) throw new Error("Файл экспорта не должен быть ссылкой");
+  /** Для параллельных скачиваний используются независимые временные файлы. */
+  const temporary = resolve(directory, `.export-${randomBytes(16).toString("hex")}.tmp`);
+  /** Эксклюзивное создание исключает запись в чужой файл при совпадении временных имён. */
+  const file = await open(temporary, "wx", 0o600);
+  try {
+    try { await file.writeFile(content, "utf8"); }
+    finally { await file.close(); }
+    await rename(temporary, target);
+  } catch (error) {
+    await rm(temporary, { force: true });
+    throw error;
+  }
+}
 
 /** Возвращает JSON-ответ с явно указанным UTF-8 типом. */
 const sendJson = (response: ServerResponse, status: number, value: unknown): void => {
@@ -912,7 +958,7 @@ export const startEditorServer = async (options: EditorServerOptions): Promise<E
         }
       }
       if (request.method === "POST" && url.pathname === "/api/executions") {
-        const body = await readJsonBody(request, MAX_EXECUTION_BODY_BYTES) as CreateExecutionRequest;
+        const body = await readJsonBody(request, MAX_IMAGE_BODY_BYTES) as CreateExecutionRequest;
         if (!body.manifest || !["agent", "openai"].includes(String(body.mode))) throw new Error("Укажите манифест и способ исполнения agent или openai");
         const attempt = await enqueueExecution(store, body.manifest, body.mode as "agent" | "openai", body.confirmedRecipient, process.cwd());
         sendJson(response, 201, { attempt });
@@ -929,7 +975,13 @@ export const startEditorServer = async (options: EditorServerOptions): Promise<E
           return;
         }
         if (request.method === "POST" && action === "import") {
-          const result = await importExecutionResponse(store, dataDirectory, await readJsonBody(request, MAX_EXECUTION_BODY_BYTES));
+          /** Ответ должен относиться к той же видимой попытке, что и адрес запроса. */
+          const body = await readJsonBody(request, MAX_IMAGE_BODY_BYTES);
+          if (!body || typeof body !== "object" || !("attemptId" in body) || body.attemptId !== attemptId) {
+            throw new Error("ID попытки в ответе не совпадает с адресом импорта");
+          }
+          /** Общий импорт проверяет остальные поля и сохраняет результат. */
+          const result = await importExecutionResponse(store, dataDirectory, body);
           sendJson(response, 200, { attempt: result });
           return;
         }
@@ -998,6 +1050,22 @@ export const startEditorServer = async (options: EditorServerOptions): Promise<E
           ),
           catalogs: references,
         });
+        return;
+      }
+      if (request.method === "POST" && (url.pathname === "/api/reference-study" || url.pathname === "/api/reference-study/create")) {
+        /** Только отдельный маршрут создания разрешает запись нового паспорта. */
+        const create = url.pathname === "/api/reference-study/create";
+        /** Повторный расчёт по исходным кадрам исключает подмену предложений из предварительного просмотра. */
+        const { preview, draft } = await analyzeScreenshots(await readJsonBody(request, MAX_IMAGE_BODY_BYTES), create);
+        if (!create) {
+          sendJson(response, 200, { preview });
+          return;
+        }
+        if (!draft) throw new Error("Не удалось подготовить черновик по скриншотам");
+        if (store.listRevisions(draft.passport.styleId).length) throw new Error("Стиль с таким ID уже существует");
+        /** Хранилище записывает паспорт и локальные основания одной транзакцией. */
+        const revision = store.createStyle(draft.title, draft.passport, draft.analysis);
+        sendJson(response, 201, { revision: sanitizeRevision(revision) });
         return;
       }
       if (request.method === "POST" && url.pathname === "/api/styles/import") {
@@ -1079,14 +1147,20 @@ export const startEditorServer = async (options: EditorServerOptions): Promise<E
             sendJson(response, 400, { error: "Укажите существующую редакцию и формат json или md" });
             return;
           }
+          if (/[/\\\p{Cc}]/u.test(styleId)) {
+            throw new Error("ID стиля для экспорта не должен содержать разделители пути или управляющие символы");
+          }
+          /** JSON и Markdown строятся из одной сохранённой редакции без локальных оснований. */
           const content = format === "json"
             ? `${JSON.stringify(revision.passport, null, 2)}\n`
             : describePassport(revision.passport);
-          const exportDirectory = resolve(dataDirectory, "exports");
-          await mkdir(exportDirectory, { recursive: true });
+          /** Проверка папки общая с манифестами и выполняется до записи файла. */
+          const exportDirectory = await prepareExportDirectory(dataDirectory);
+          /** Для допустимых ID сохраняем привычную замену пробелов и пунктуации. */
           const safeStyleId = styleId.replace(/[^\p{L}\p{N}_.-]+/gu, "_");
+          /** Имя включает номер открытой редакции и проверенное выше расширение. */
           const filename = `${safeStyleId}-r${revisionNumber}.${format === "json" ? "json" : "md"}`;
-          await writeFile(resolve(exportDirectory, filename), content, "utf8");
+          await writeExport(exportDirectory, filename, content);
           sendJson(response, 200, { content, filename });
           return;
         }
@@ -1172,6 +1246,8 @@ export const startEditorServer = async (options: EditorServerOptions): Promise<E
               };
             }));
           }
+          /** При неподходящей папке экспорта не создаём задание и не ставим его в очередь. */
+          const exportDirectory = await prepareExportDirectory(dataDirectory);
           const job = store.createJob(styleId, body.revision as number, body.briefId);
           const prompt = operation === "analysis"
             ? `Проанализируй только стиль и визуальные закономерности переданных референсов. Верни наблюдения с кратким текстом и ссылками на ID входов.\n\n${job.content}`
@@ -1198,9 +1274,7 @@ export const startEditorServer = async (options: EditorServerOptions): Promise<E
             },
           });
           const attempt = await enqueueExecution(store, manifest, body.mode === "openai" ? "openai" : "agent", body.recipient, process.cwd());
-          const exportDirectory = resolve(dataDirectory, "exports");
-          await mkdir(exportDirectory, { recursive: true });
-          await writeFile(resolve(exportDirectory, `${job.id}.json`), `${JSON.stringify(manifest, null, 2)}\n`, "utf8");
+          await writeExport(exportDirectory, `${job.id}.json`, `${JSON.stringify(manifest, null, 2)}\n`);
           if (attempt.mode === "openai" && openAiApiKey) {
             void runOpenAiAttempt(store, dataDirectory, attempt, openAiApiKey).catch(
               /** Ошибка сохранена в попытке и показывается через очередь. */
