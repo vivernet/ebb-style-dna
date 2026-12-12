@@ -133,7 +133,16 @@ describe("брифы и импорт паспорта",
       expect(window.document.querySelector("#rules")?.textContent).not.toContain("Опишите приёмы");
       click("#rules [data-remove]");
       expect(window.document.querySelector("#rules")?.textContent).toContain("Опишите приёмы");
+      expect(button(".steps [aria-current]").dataset.go).toBe("rulesPanel");
+      click(".steps [data-go=briefPanel]");
       edit("[data-brief-subject]", "Несохранённый объект");
+      click(".steps [data-go=reviewPanel]");
+      expect(window.document.querySelectorAll("[data-stage]:not([hidden])")).toHaveLength(1);
+      expect(window.document.activeElement?.id).toBe("reviewPanel");
+      expect(window.document.querySelector("#recap")?.textContent).toContain("Несохранённый объект");
+      expect(button("#approve").disabled).toBe(true);
+      click("#recap [data-go=briefPanel]");
+      expect(field("[data-brief-subject]").value).toBe("Несохранённый объект");
       click("#libraryStudy");
       expect(field("#studyOrigin").value).toBe("");
       /** Два синтетических файла близких оттенков без обращения к диску. */

@@ -5,10 +5,11 @@ export const referenceStudyDialog: string = `
     <div><span class="eyebrow" id="studyStep"></span><h2 id="studyTitle">Референсы стиля</h2></div>
     <button id="closeStudy" aria-label="Закрыть разбор">Закрыть</button>
   </div>
+  <div aria-hidden="true" class="study-path"></div>
   <div role="alert" id="studyError" hidden></div>
   <form id="studyForm" class="stack">
     <div class="stack" id="studySources">
-      <p>Выберите скриншоты одной категории. Два разных предмета помогут отличить повторяющийся приём от детали одного объекта.</p>
+      <p>Добавьте скриншоты одной категории и подпишите каждый предмет. Два разных предмета помогут отличить повторяющийся приём от детали одного объекта.</p>
       <label id="dropZone">Выберите файлы или перетащите их сюда
         <input id="studyFiles" type="file" accept="image/png,image/jpeg,image/webp" multiple>
         <span class="muted">До 6 PNG, JPEG или WebP без анимации. До 8 МиБ и 24 млн пикселей на кадр, 20 МиБ на набор.</span>
@@ -39,7 +40,7 @@ export const referenceStudyDialog: string = `
       <h3 class="separator">Собственный паспорт</h3>
       <div class="row">
         <label>Название стиля<input id="studyName" required disabled placeholder="Лесные знаки"></label>
-        <label>ID для экспорта<input id="studyId" required disabled maxlength="120" pattern="[A-Za-z0-9_\\-]+" title="Латинские буквы, цифры, дефис или подчёркивание" placeholder="forest-icons"></label>
+        <label>ID для экспорта · можно изменить<input id="studyId" required disabled maxlength="120" pattern="[A-Za-z0-9_\\-]+" title="Латинские буквы, цифры, дефис или подчёркивание" placeholder="forest-icons"></label>
       </div>
       <label>Новый объект для брифа<input id="studyTarget" required disabled placeholder="Например, компас со стрелкой в форме листа"></label>
       <p class="muted">Выберите объект, которого нет на скриншотах. Правила и размеры можно изменить в черновике перед утверждением.</p>
@@ -78,6 +79,7 @@ function studyPage(results) {
   $('studySources').hidden=results;
   $('studyResults').hidden=$('studyBack').hidden=!results;
   for(const field of $('studyResults').querySelectorAll('[required]'))field.disabled=!results;
+  if(results&&!$('studyId').value)$('studyId').value='style-'+crypto.randomUUID().slice(0,8);
   $('studyNext').textContent=results?'Создать черновик':'Сравнить изображения';
   $('studyDialog').scrollTop=0;
   studyError('');
