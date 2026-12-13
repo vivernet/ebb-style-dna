@@ -5,7 +5,7 @@
  */
 import sharp from "sharp";
 import { execFileSync } from "node:child_process";
-import { access, chmod, copyFile, cp, mkdir, readFile, readdir, readlink, realpath, rm, symlink, unlink, writeFile } from "node:fs/promises";
+import { access, chmod, copyFile, cp, mkdir, mkdtemp, readFile, readdir, readlink, realpath, rm, symlink, unlink, writeFile } from "node:fs/promises";
 import { arch, platform } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -289,7 +289,7 @@ await cp(join(root, "licenses"), join(notices, "licenses"), { recursive: true })
 const nodeDistribution = resolve(dirname(process.execPath), "..");
 await copyFile(join(nodeDistribution, "LICENSE"), join(notices, "Node.js LICENSE"));
 await writeFile(join(dmgRoot, "Установка.txt"), [
-  `Ebb Style DNA ${version} — macOS 26.5.2+ для Apple Silicon.`,
+  `Ebb Style DNA ${version} — Apple Silicon. Поддержка с macOS 26.7.3. Технический минимум запуска — 26.5.2.`,
   "Перетащите приложение в Applications и откройте его.",
   "Сборка не подписана Developer ID и не нотарифицирована.",
   "При блокировке Gatekeeper откройте System Settings → Privacy & Security и подтвердите Open Anyway для этого приложения.",
@@ -313,6 +313,34 @@ try {
   verifyBundleMetadata(mountedApp);
   verifyArchitecture(join(mountedApp, "Contents/Resources/node"));
   verifyArchitecture(join(mountedApp, "Contents/MacOS/EbbStyleDNA"));
+  /** Проверка копии с образа без установки поверх приложения пользователя. */
+  const isolated = await mkdtemp("/private/tmp/ebb-package-");
+  /** Путь вне checkout исключает зависимости из дерева разработчика. */
+  const copied = join(isolated, "Ebb Style DNA.app");
+  try {
+    run("ditto", [mountedApp, copied]);
+    run("codesign", ["--verify", "--deep", "--strict", copied]);
+    verifyBundleMetadata(copied);
+    /** Свежая база только для проверки изолированного launcher. */
+    const testData = join(isolated, "launcher-data");
+    /** Среда без дополнительных путей загрузки Node и ключа провайдера. */
+    const testEnv = { ...process.env, HOME: isolated, TMPDIR: isolated };
+    delete testEnv.NODE_PATH;
+    delete testEnv.NODE_OPTIONS;
+    delete testEnv.OPENAI_API_KEY;
+    await mkdir(testData);
+    run(join(copied, "Contents/MacOS/EbbStyleDNA"), ["--self-test"], {
+      cwd: isolated, env: { ...testEnv, EBB_STYLE_DNA_SELF_TEST_DATA_DIR: testData }, timeout: 45000,
+    });
+    /** Запускаем приложение с его собственными зависимостями и Node. */
+    const bundled = join(copied, "Contents/Resources");
+    await copyFile(join(root, "scripts/check-studio-runtime.mjs"), join(isolated, "check-studio-runtime.mjs"));
+    run(join(bundled, "node"), ["check-studio-runtime.mjs", join(bundled, "runtime"), version], {
+      cwd: isolated, env: testEnv, timeout: 90000,
+    });
+  } finally {
+    await rm(isolated, { recursive: true, force: true });
+  }
 } finally {
   run("hdiutil", ["detach", verifyMount]);
 }
