@@ -168,7 +168,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         header.addSubview(title)
         window.contentView?.addSubview(header)
         /** Метка статуса, обновляемая после запуска и health-проверки. */
-        let label = NSTextField(wrappingLabelWithString: "Запускаем локальный редактор…")
+        let label = NSTextField(wrappingLabelWithString: "Запускаем студию…")
         label.frame = NSRect(x: 24, y: 132, width: 452, height: 46)
         label.font = .systemFont(ofSize: 17, weight: .semibold)
         /** Объяснение следующего действия до первого ответа сервера. */
@@ -177,7 +177,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         help.textColor = .secondaryLabelColor
         window.contentView?.addSubview(help)
         /** Кнопка открытия браузерного редактора после готовности сервера. */
-        let open = NSButton(title: "Открыть редактор", target: self, action: #selector(openEditor))
+        let open = NSButton(title: "Открыть студию", target: self, action: #selector(openEditor))
         open.frame = NSRect(x: 302, y: 20, width: 178, height: 34)
         open.keyEquivalent = "\r"
         open.isEnabled = false
@@ -253,7 +253,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 if self.quitting {
                     NSApplication.shared.reply(toApplicationShouldTerminate: true)
                 } else if child.terminationStatus != 0 {
-                    self.showFailure("Локальный редактор завершился с ошибкой")
+                    self.showFailure("Студия завершила работу с ошибкой")
                 }
             }
         }
@@ -263,7 +263,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             selfTestLog("server process launched")
             /** Тайм-аут, после которого запуск без полученного URL считается ошибкой. */
             DispatchQueue.main.asyncAfter(deadline: .now() + 15) { [weak self] in
-                if self?.editorURL == nil { self?.showFailure("Приложение не получило адрес локального редактора вовремя") }
+                if self?.editorURL == nil { self?.showFailure("Приложение не получило адрес студии вовремя") }
             }
         }
         catch { showFailure("Не удалось запустить встроенный Node.js runtime") }
@@ -301,8 +301,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 /** Успешный HTTP ответ подтверждает готовность локального сервера. */
                 if let response = response as? HTTPURLResponse, response.statusCode == 200, data != nil {
                     self.selfTestLog("health check passed")
-                    self.statusLabel?.stringValue = "Локальный редактор готов"
-                    self.helpLabel?.stringValue = "Работайте в браузере. Если вкладка закрылась, откройте её снова. Перед выходом сохраните изменения и нажмите «Завершить»."
+                    self.statusLabel?.stringValue = "Студия готова"
+                    self.helpLabel?.stringValue = "В браузере добавьте скриншоты или откройте игру из библиотеки. Оставьте это окно открытым до завершения работы."
                     self.openButton?.isEnabled = true
                     if self.isSelfTest { self.finishSelfTest() }
                     else { self.openBrowser() }

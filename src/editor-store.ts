@@ -328,6 +328,9 @@ export class EditorStore {
     this.database.exec(`
       PRAGMA journal_mode = WAL;
       PRAGMA foreign_keys = ON;
+      CREATE TABLE IF NOT EXISTS studio_transfers (
+        session_id TEXT PRIMARY KEY, hashes_json TEXT NOT NULL, recipient TEXT NOT NULL, confirmed_at TEXT NOT NULL
+      );
       CREATE TABLE IF NOT EXISTS styles (
         style_id TEXT PRIMARY KEY,
         title TEXT NOT NULL,
@@ -520,8 +523,29 @@ export class EditorStore {
     return row ? this.revisionFromRow(row) : null;
   }
 
-  /** Создаёт стиль с первой черновой редакцией. */
-  public createStyle(title: string, passportInput: unknown, analysis: unknown | null = null): EditorRevision {
+  /** Регистрирует только подтверждённую передачу, без ключа и самих изображений. */
+  public recordStudioTransfer(id: string, hashes: string[], confirmedAt: string): void {
+    this.database.prepare("INSERT INTO studio_transfers VALUES (?, ?, 'openai:responses', ?)")
+      .run(id, JSON.stringify(hashes), confirmedAt);
+  }
+
+  /** Атомарно добавляет подтверждённые объекты, не затирая другую вкладку или черновик. */
+  public appendStudioImages(base: EditorRevision, additions: StylePassport["briefs"]): number {
+    /** Новый снимок содержит и старые объекты для повторной генерации. */
+    const next = this.parsePassport({ ...base.passport, revision: base.revision+1, briefs: [...base.passport.briefs, ...additions] });
+    /** Единственная SQL-команда проверяет неизменность базы и отсутствие более свежих правок. */
+    const result = this.database.prepare(`
+      INSERT INTO revisions(style_id, revision, status, passport_json, analysis_json, updated_at)
+      SELECT style_id, revision+1, 'approved', ?, analysis_json, ? FROM revisions
+      WHERE style_id=? AND revision=? AND version=? AND status='approved'
+        AND revision=(SELECT MAX(revision) FROM revisions WHERE style_id=?)
+    `).run(JSON.stringify(next), new Date().toISOString(), base.styleId, base.revision, base.version, base.styleId);
+    if (!result.changes) throw new Error("Игра изменилась в другом окне. Откройте её заново и проверьте список.");
+    return next.revision;
+  }
+
+  /** Создаёт первую редакцию. Мастер может зафиксировать явное утверждение в той же транзакции. */
+  public createStyle(title: string, passportInput: unknown, analysis: unknown | null = null, status: EditorRevision["status"] = "draft"): EditorRevision {
     const passport = this.parsePassport(passportInput);
     const timestamp = new Date().toISOString();
     this.database.exec("BEGIN IMMEDIATE");
@@ -530,8 +554,8 @@ export class EditorStore {
         .run(passport.styleId, title, timestamp);
       this.database.prepare(`
         INSERT INTO revisions(style_id, revision, status, passport_json, analysis_json, updated_at)
-        VALUES (?, ?, 'draft', ?, ?, ?)
-      `).run(passport.styleId, passport.revision, JSON.stringify(passport), analysis ? JSON.stringify(analysis) : null, timestamp);
+        VALUES (?, ?, ?, ?, ?, ?)
+      `).run(passport.styleId, passport.revision, status, JSON.stringify(passport), analysis ? JSON.stringify(analysis) : null, timestamp);
       this.database.exec("COMMIT");
     } catch (error) {
       this.database.exec("ROLLBACK");

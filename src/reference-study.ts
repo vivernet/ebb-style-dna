@@ -231,7 +231,7 @@ function paletteKey(hex: string): number {
  * @param repeated Присутствуют ли разные предметы минимум на двух разных изображениях.
  * @returns Подтверждённые совпадения, гипотезы и расхождения.
  */
-function compareScreenshots(images: ImageMetrics[], repeated: boolean): Suggestion[] {
+export function compareScreenshots(images: ImageMetrics[], repeated: boolean): Suggestion[] {
   /** Статус совпадающего диапазона или общей палитры. */
   const status = repeated ? "established" : "hypothesis";
   /** Шкалы признаков с двумя порогами, верхнее значение каждой границы относится к следующей группе. */
@@ -263,7 +263,7 @@ function compareScreenshots(images: ImageMetrics[], repeated: boolean): Suggesti
       /** Наименьшее и наибольшее измерения для пояснения разброса. */
       const low = Math.min(...values), high = Math.max(...values);
       if (groups.size > 1) {
-        return { id: `study-${key}`, feature, status: "conflict", text: `Значения от ${low} до ${high} попали в разные диапазоны. Сравните кадры и выберите подходящий вариант вручную.` };
+        return { id: `study-${key}`, feature, status: "conflict", text: `Значения от ${low} до ${high} попали в разные диапазоны. Общий ориентир не определён.` };
       }
       /** Все кадры попали в одну группу. */
       const group = groups.values().next().value!;
@@ -319,38 +319,8 @@ export async function analyzeScreenshots(input: unknown, create: boolean) {
   /** Нормализация исключает ложное подтверждение из-за разных пробелов и регистра. */
   const subjects = new Set(references.map(/** Сравнивает описания предметов. */ (entry) => normalizeSubject(entry.subject)));
   if (choices && subjects.has(normalizeSubject(choices.data.subject))) throw new Error("Для брифа нужен новый объект, которого нет на скриншотах.");
-  /** Отдельная коллекция измерений для безопасного ответа браузеру. */
-  const images: ImageMetrics[] = [];
-  /** Локальные основания не содержат исходных байтов или файловых путей. */
-  const sources: z.infer<typeof analysisRecordSchema>["references"] = [];
-  /** Суммарное число байтов до декодирования в пиксели. */
-  let total = 0;
-  for (const [index, reference] of references.entries()) {
-    /** Позиция изображения в форме для понятной диагностики. */
-    const label = `Скриншот ${index + 1}`;
-    if (reference.dataBase64.length > 4 * Math.ceil(MAX_IMAGE_BYTES / 3)) throw new Error(`${label} превышает 8 МиБ.`);
-    /** Проверяем стандартное кодирование повторным преобразованием без эвристик Buffer.from. */
-    const bytes = Buffer.from(reference.dataBase64, "base64");
-    if (bytes.length > MAX_IMAGE_BYTES) throw new Error(`${label} превышает 8 МиБ.`);
-    if (!bytes.length || bytes.toString("base64") !== reference.dataBase64) throw new Error(`${label} повреждён. Выберите файл заново.`);
-    total += bytes.length;
-    if (total > MAX_TOTAL_BYTES) throw new Error("Общий размер скриншотов превышает 20 МиБ.");
-    /** Одни и те же байты не считаются независимыми основаниями. */
-    const sha256 = createHash("sha256").update(bytes).digest("hex");
-    if (sources.some(/** Сверяет оригиналы до обработки. */ (entry) => entry.sha256 === sha256)) {
-      throw new Error(`${label} повторяет уже выбранный файл.`);
-    }
-    /** Декодируется только один кадр за раз, чтобы не удерживать пиксели всего набора в памяти. */
-    const { metrics, mimeType, hasAlpha } = await inspectScreenshot(bytes).catch(
-      /** Указывает конкретную позицию недопустимого кадра. */
-      (error: Error) => { throw new Error(`${label}. ${error.message}`); },
-    );
-    images.push(metrics);
-    sources.push({
-      id: `ref-${sha256}`, sha256, category, origin, usageTerms, subject: reference.subject, mimeType, hasAlpha,
-      width: metrics.width, height: metrics.height, colors: metrics.colors, externalAnalysisAllowed: false,
-    });
-  }
+  /** Общая валидация байтов для ручного разбора и нового мастера. */
+  const { images, sources } = await measureCollection(references, { category, origin, usageTerms });
   /** Изображения и правила для показа до записи в базу. */
   const preview = { images, suggestions: compareScreenshots(images, subjects.size >= 2) };
   if (!choices) return { preview };
@@ -397,4 +367,57 @@ export async function analyzeScreenshots(input: unknown, create: boolean) {
     analysisNote: "Выполнены только локальные измерения. Внешний визуальный анализ не запускался.", transferApprovals: [],
   });
   return { preview, draft: { title, passport, analysis } };
+}
+
+
+/**
+ * Декодирует набор целиком, не сохраняя оригиналы или имена файлов.
+ * @param references Проверяемые изображения, с описаниями только при ручном разборе.
+ * @param metadata Общее происхождение и категория, если она задана.
+ * @returns Измерения и локальные основания с хэшами.
+ * @throws При недопустимом размере, формате или повторе кадра.
+ */
+export async function measureCollection(
+  references: Array<{
+    /** Байты кадра. */
+    dataBase64: string;
+    /** Необязательная подпись. */
+    subject?: string;
+  }>,
+  metadata: Pick<z.infer<typeof analysisRecordSchema>["references"][number], "origin" | "usageTerms" | "category">,
+) {
+  if (!references.length || references.length > 6) throw new Error("Выберите от одного до шести изображений.");
+  /** Отдельная коллекция измерений для безопасного ответа браузеру. */
+  const images: ImageMetrics[] = [];
+  /** Локальные основания не содержат исходных байтов или файловых путей. */
+  const sources: z.infer<typeof analysisRecordSchema>["references"] = [];
+  /** Суммарное число байтов до декодирования в пиксели. */
+  let total = 0;
+  for (const [index, reference] of references.entries()) {
+    /** Позиция изображения в форме для понятной диагностики. */
+    const label = `Скриншот ${index + 1}`;
+    if (reference.dataBase64.length > 4 * Math.ceil(MAX_IMAGE_BYTES / 3)) throw new Error(`${label} превышает 8 МиБ.`);
+    /** Проверяем стандартное кодирование повторным преобразованием без эвристик Buffer.from. */
+    const bytes = Buffer.from(reference.dataBase64, "base64");
+    if (bytes.length > MAX_IMAGE_BYTES) throw new Error(`${label} превышает 8 МиБ.`);
+    if (!bytes.length || bytes.toString("base64") !== reference.dataBase64) throw new Error(`${label} повреждён. Выберите файл заново.`);
+    total += bytes.length;
+    if (total > MAX_TOTAL_BYTES) throw new Error("Общий размер скриншотов превышает 20 МиБ.");
+    /** Одни и те же байты не считаются независимыми основаниями. */
+    const sha256 = createHash("sha256").update(bytes).digest("hex");
+    if (sources.some(/** Сверяет оригиналы до обработки. */ (entry) => entry.sha256 === sha256)) {
+      throw new Error(`${label} повторяет уже выбранный файл.`);
+    }
+    /** Декодируется только один кадр за раз, чтобы не удерживать пиксели всего набора в памяти. */
+    const { metrics, mimeType, hasAlpha } = await inspectScreenshot(bytes).catch(
+      /** Указывает конкретную позицию недопустимого кадра. */
+      (error: Error) => { throw new Error(`${label}. ${error.message}`); },
+    );
+    images.push(metrics);
+    sources.push({
+      id: `ref-${sha256}`, sha256, ...metadata, ...(reference.subject ? { subject: reference.subject } : {}), mimeType, hasAlpha,
+      width: metrics.width, height: metrics.height, colors: metrics.colors, externalAnalysisAllowed: false,
+    });
+  }
+  return { images, sources };
 }
