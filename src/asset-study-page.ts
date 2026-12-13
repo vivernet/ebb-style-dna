@@ -41,7 +41,7 @@ progress{width:100%;height:12px;accent-color:var(--accent)}
   .flow span{font-size:.8rem}
 }
 </style></head>
-<body><header><div>${brandMark}<h1>Ebb Style DNA</h1><span>Слепое исследование</span><a href="/">← В редактор</a></div></header>
+<body><header><div>${brandMark}<h1>Ebb Style DNA</h1><span>Слепое исследование</span><a href="/">← В студию</a></div></header>
 <main id="studyMain">
 <div class="hero bar">
   <div><span class="eyebrow">Проверка стиля</span>
@@ -71,7 +71,7 @@ progress{width:100%;height:12px;accent-color:var(--accent)}
   <div class="bar"><h2 id="seriesTitle">Варианты</h2><button id="reload">Обновить статус</button></div>
   <div id="studyInfo" class="muted"></div>
   <div id="launch" hidden>
-    <p>Для запуска нужен ключ OpenAI в настройках редактора. Проверьте стоимость по тарифу провайдера.</p>
+    <p>Для запуска нужен ключ OpenAI в настройках студии. Проверьте стоимость по тарифу провайдера.</p>
     <label><input id="confirmRun" type="checkbox">Я подтверждаю расходы на 48 генераций для выбранной серии</label>
     <button class="primary" id="authorize" disabled>Запустить серию в OpenAI</button>
   </div>
@@ -188,7 +188,7 @@ function buildCases(input=null){
       field.oninput=/** Ввод заменяет исходный текст только в этом поле. */ ()=>{delete field.importedText;};
     }
   }
-  $('requirements').textContent=!versions.length?'Сначала утвердите паспорт в редакторе.':missing.length?'Добавьте по два брифа PNG или WebP в каждую категорию и утвердите редакцию. Не хватает — '+missing.join(', ')+'.':'Заполните два описания стиля для каждого объекта. Третьим вариантом будет сам паспорт.';
+  $('requirements').textContent=!versions.length?'Сначала утвердите паспорт в студии.':missing.length?'Добавьте по два брифа PNG или WebP в каждую категорию и утвердите редакцию. Не хватает — '+missing.join(', ')+'.':'Заполните два описания стиля для каждого объекта. Третьим вариантом будет сам паспорт.';
   $('advanced').hidden=Boolean(missing.length);
   delete $('cases').dataset.pending;
   updateCount();
@@ -254,7 +254,7 @@ async function initialize(){
   if(!styles.length){
     $('style').disabled=$('study').disabled=$('revision').disabled=true;
     $('builder').hidden=true;
-    guide(1,'В библиотеке ещё нет стилей. Вернитесь в редактор, создайте паспорт и утвердите его.');
+    guide(1,'В библиотеке ещё нет стилей. Вернитесь в студию, создайте паспорт и утвердите его.');
     return;
   }
   await loadStyle();

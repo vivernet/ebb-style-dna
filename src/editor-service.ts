@@ -1,3 +1,4 @@
+import { createStudio, studioInfo } from "./studio.js";
 import { randomBytes } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { lstat, mkdir, open, readFile, rename, rm, writeFile } from "node:fs/promises";
@@ -336,6 +337,8 @@ interface BrowserObservation {
   text: string;
   /** Состояние достаточности наблюдения. */
   status: string;
+  /** Тип наблюдения студии. */
+  kind?: string;
   /** ID связанных референсов. */
   referenceIds: string[];
   /** ID наблюдения для сопоставления противоречий. */
@@ -536,6 +539,7 @@ const sanitizeAnalysis = (input: unknown): BrowserAnalysis | null => {
       ? [{
           text: redactLocalPaths(observation.text),
           status: observation.status,
+          ...(typeof observation.kind === "string" && ["visual","metric","hypothesis","unknown","conflict"].includes(observation.kind) ? { kind: observation.kind } : {}),
           referenceIds: Array.isArray(observation.referenceIds) ? observation.referenceIds.filter(
             /** Убирает некорректные значения из массива ID. */
             (id): id is string => typeof id === "string",
@@ -563,6 +567,7 @@ const sanitizeAnalysis = (input: unknown): BrowserAnalysis | null => {
 const sanitizeRevision = (revision: EditorRevision): EditorRevision => ({
   ...revision,
   analysis: sanitizeAnalysis(revision.analysis),
+  ...(studioInfo(revision.analysis) ? { studio: studioInfo(revision.analysis) } : {}),
 });
 
 /** Убирает локальные пути из результата сохранения и актуальной редакции конфликта. */
@@ -593,6 +598,8 @@ export const startEditorServer = async (options: EditorServerOptions): Promise<E
   const credentials = options.credentials ?? openAiCredentials;
   /** Явное согласие на ключ процесса действует только в рамках этой сессии. */
   let environmentKeyConsent = false;
+  /** Состояние мастера изолировано внутри сессии локального приложения. */
+  const studio = createStudio(store, /** Получает ключ только при согласии. */ async () => (await credentials.resolve(environmentKeyConsent)).key);
   let boundPort = options.port;
   const server: Server = createServer(
     /** Проверяет маршрут и выполняет локальную операцию интерфейса. */
@@ -666,6 +673,17 @@ export const startEditorServer = async (options: EditorServerOptions): Promise<E
         sendJson(response, 403, { error: "Локальная сессия истекла или запрос пришёл с другого источника" });
         return;
       }
+      if (request.method === "POST" && url.pathname.startsWith("/api/studio/")) {
+        if (!isStrictLocalOrigin(request, token, boundPort)) {
+          sendJson(response, 403, { error: "Откройте мастер в локальном приложении" });
+          return;
+        }
+        /** Анализ и явная передача принимают вложения, подтверждение паспорта — только параметры. */
+        const action = url.pathname.slice("/api/studio/".length);
+        const body = await readJsonBody(request, ["inspect", "vision"].includes(action) ? MAX_IMAGE_BODY_BYTES : MAX_BODY_BYTES);
+        sendJson(response, 200, await studio(action, body));
+        return;
+      }
       const executionMatch = url.pathname.match(/^\/api\/executions\/([^/]+)(?:\/(import|run|cancel|reconcile|start|fail))?$/u);
       const studiesMatch = url.pathname.match(/^\/api\/studies(?:\/([^/]+)(?:\/(.*))?)?$/u);
       const assetMatch = url.pathname.match(/^\/api\/executions\/([^/]+)\/assets\/([\w.-]+\.(?:png|jpe?g|webp|svg))$/u);
@@ -676,7 +694,7 @@ export const startEditorServer = async (options: EditorServerOptions): Promise<E
         const attempt = store.getExecutionAttempt(assetAttemptId);
         const filename = assetMatch[2] ?? "";
         const result = attempt?.result as StoredExecutionResult | undefined;
-        const asset = [...(result?.assets ?? []), ...(result?.sourceAssets ?? [])].find(
+        const asset = [...(result?.assets ?? []), ...(result?.sourceAssets ?? []), ...(result?.parentAsset ? [result.parentAsset] : [])].find(
           /** Ищет файл, перечисленный в принятом результате этой попытки. */
           (item) => item.filename === filename && item.path,
         );
